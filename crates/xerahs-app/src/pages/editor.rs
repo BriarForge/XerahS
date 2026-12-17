@@ -89,6 +89,12 @@ pub fn editor_page() -> impl IntoElement {
                             None,
                             store::editor_upload_image,
                         ))
+                        .child(ui::secondary_btn_id(
+                            "editor-pin-image",
+                            "Pin",
+                            None,
+                            || store::set_pin_window_open(true),
+                        ))
                         .child(ui::command_primary_btn(AppCommand::EditorSave, || {
                             store::dispatch(AppCommand::EditorSave);
                         })),

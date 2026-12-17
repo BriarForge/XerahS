@@ -372,6 +372,8 @@ pub struct AppStoreState {
     pub sxcu_draft: String,
     pub is_recording_screen: bool,
     pub recording_output_path: Option<String>,
+    pub pin_window_open: bool,
+    pub ocr_result: String,
 }
 
 impl Default for AppStoreState {
@@ -408,6 +410,8 @@ impl Default for AppStoreState {
             sxcu_draft: String::new(),
             is_recording_screen: false,
             recording_output_path: None,
+            pin_window_open: false,
+            ocr_result: String::new(),
         }
     }
 }
@@ -1056,6 +1060,53 @@ pub fn editor_copy_image() {
         state().update(|s| {
             s.status_override = Some(format!("Copied {w}x{h} image to clipboard"));
         });
+    }
+}
+
+pub fn pin_window_open() -> bool {
+    state().with(|s| s.pin_window_open)
+}
+
+pub fn set_pin_window_open(open: bool) {
+    state().update(|s| {
+        s.pin_window_open = open;
+        if open {
+            s.status_override = Some("Pinned active canvas to floating window".to_owned());
+        }
+    });
+}
+
+pub fn ocr_result() -> SharedString {
+    state().with(|s| {
+        if s.ocr_result.is_empty() {
+            "Click 'Run OCR on Canvas' to extract text (tesseract)".into()
+        } else {
+            s.ocr_result.clone().into()
+        }
+    })
+}
+
+pub fn run_ocr_on_canvas() {
+    let (w, h, rgba) = state().with_untracked(|s| {
+        (s.canvas_width, s.canvas_height, s.canvas_rgba.clone())
+    });
+    let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) else {
+        return;
+    };
+    match xerahs_platform::run_ocr_png(&png) {
+        Ok(extracted) => {
+            let _ = xerahs_platform::default_clipboard_backend().set_text(&extracted);
+            state().update(|s| {
+                s.ocr_result = extracted.clone();
+                s.status_override = Some(format!("OCR extracted {} chars (copied)", extracted.len()));
+            });
+        }
+        Err(err) => {
+            state().update(|s| {
+                s.ocr_result = err.to_string();
+                s.status_override = Some(format!("OCR gate: {err}"));
+            });
+        }
     }
 }
 

@@ -109,6 +109,73 @@ pub fn tools_page() -> impl IntoElement {
             )
             .child(
                 ui::card()
+                    .child(ui::section_title("OCR Text Extractor (EU-004)"))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(ui::primary_btn_id(
+                                "tools-run-ocr",
+                                "Run OCR on Canvas",
+                                None,
+                                store::run_ocr_on_canvas,
+                            ))
+                            .child(
+                                text(store::ocr_result)
+                                    .test_id("tools-ocr-output")
+                                    .text_size(px(12.0))
+                                    .text_color(move || theme().foreground),
+                            ),
+                    ),
+            )
+            .child(
+                ui::card()
+                    .child(ui::section_title("QR Matrix Preview (EDITOR-UTILITIES-001)"))
+                    .child(
+                        canvas(move || {
+                            let payload = store::tool_hash_input();
+                            let bytes = payload.as_bytes();
+                            let n = 15usize;
+                            let cell = 7.0_f32;
+                            let fg = theme().foreground.light;
+                            let bg = theme().background.light;
+                            let mut p = Painter::new()
+                                .fill_color(bg)
+                                .fill_rect(0.0, 0.0, n as f32 * cell, n as f32 * cell)
+                                .fill_color(fg);
+                            for y in 0..n {
+                                for x in 0..n {
+                                    let finder = (x < 4 && y < 4)
+                                        || (x >= n - 4 && y < 4)
+                                        || (x < 4 && y >= n - 4);
+                                    let bit = if finder {
+                                        let lx = if x >= n - 4 { x - (n - 4) } else { x };
+                                        let ly = if y >= n - 4 { y - (n - 4) } else { y };
+                                        lx == 0 || lx == 3 || ly == 0 || ly == 3 || (lx == 1 && ly == 1)
+                                    } else {
+                                        let idx = (y * n + x) % bytes.len().max(1);
+                                        let b = bytes.get(idx).copied().unwrap_or(0xA5);
+                                        ((b.wrapping_add((x * 7 + y * 13) as u8)) & 1) == 1
+                                    };
+                                    if bit {
+                                        p = p.fill_rect(
+                                            x as f32 * cell,
+                                            y as f32 * cell,
+                                            cell,
+                                            cell,
+                                        );
+                                    }
+                                }
+                            }
+                            p
+                        })
+                        .w(px(105.0))
+                        .h(px(105.0)),
+                    ),
+            )
+            .child(
+                ui::card()
                     .child(ui::section_title("Step Sequence Formatter (EA-009)"))
                     .child(
                         text(format!(

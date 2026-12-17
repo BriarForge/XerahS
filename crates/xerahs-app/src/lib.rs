@@ -139,5 +139,31 @@ pub fn App() -> impl IntoElement {
             .bg(move || theme().background)
             .child(shell::shell())
     };
-    app_window().id("main").content(content)
+    view()
+        .flex_1()
+        .child(app_window().id("main").content(content))
+        .child(
+            app_window()
+                .id("pin")
+                .title("XerahS Pin")
+                .open(store::pin_window_open)
+                .on_open_change(|ev| store::set_pin_window_open(ev.open))
+                .content(|| {
+                    view()
+                        .flex_1()
+                        .p_2()
+                        .bg(move || theme().background)
+                        .child(
+                            canvas(move || {
+                                let (w, h, _rev, _, _, src, _, _) = store::canvas_render_data();
+                                let dest = nsh_core::Bounds::new(
+                                    nsh_core::Point::new(px(0.0), px(0.0)),
+                                    nsh_core::Size::new(px(w.min(640) as f32), px(h.min(400) as f32)),
+                                );
+                                Painter::new().draw_image_src(&src, dest)
+                            })
+                            .flex_1(),
+                        )
+                }),
+        )
 }

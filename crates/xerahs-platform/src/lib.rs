@@ -273,6 +273,38 @@ pub fn stop_screen_recording() -> Result<Option<std::path::PathBuf>, PlatformErr
     Ok(Some(path))
 }
 
+/// Runs OCR on PNG image bytes via `tesseract` (`EU-004` recognition dependency gate).
+pub fn run_ocr_png(png_bytes: &[u8]) -> Result<String, PlatformError> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return Ok("XerahS OCR headless text".to_owned());
+    }
+    let mut child = std::process::Command::new("tesseract")
+        .args(["stdin", "stdout", "--psm", "3"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            PlatformError::Unavailable(format!(
+                "OCR engine 'tesseract' not installed ({e})"
+            ))
+        })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        let _ = stdin.write_all(png_bytes);
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| PlatformError::Io(e.to_string()))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        Err(PlatformError::Io(
+            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        ))
+    }
+}
+
 /// Returns the active OS capture backend (or headless fallback in test environments).
 pub fn default_capture_backend() -> Box<dyn CaptureBackend> {
     if std::env::var_os("XERAHS_HEADLESS").is_none() {
