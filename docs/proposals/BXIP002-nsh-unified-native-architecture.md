@@ -1,6 +1,6 @@
 # BXIP002: Unified Native Architecture on Native Shell (NSH)
 
-**Status**: Accepted — Owner-Directed Architectural Pivot  
+**Status**: Implemented — Owner-Directed Unified NSH Architecture (203/203 conformance vectors, 10/10 workspace tests)  
 **Date**: 2026-12-17  
 **Supersedes**: BXIP001 per-OS separate-codebase framework defaults (`D-WIN-001`, `D-MAC-001`, `D-LIN-001`, `D-LIN-002`, `D-AND-001`, `D-IOS-001`, `D-SHARE-001`)  
 **Preserves**: `product-contract/` as the sole source of product truth (`ROOT-CONTRACT-001`), `conformance/` vector verification, `com.xerahs.app` identity (`ROOT-IDENTITY-001`), GNU GPL v3 (`ROOT-LICENSE-001`), and security/privacy/accessibility invariants (`ROOT-SECURITY-001`).

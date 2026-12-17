@@ -19,7 +19,8 @@ Per NSH Design Guides, every state change names its tool and tokens and honors r
 | `ui::nav_item` | Active route highlight & hover wash | `theme().sidebar_accent` / `theme().sidebar_primary` (`fast`: 120ms) |
 | `ui::toggle_row` | Switch thumb slide & track tint | `nsh_base::switch` styled track/thumb parts (`fast`: 140ms) |
 | `shell` | Page route swap | Reactive route binding (`when`/`match`) with crisp cross-content update |
-| `pages::capture` | Capture trigger feedback & pipeline status badge | Status chip reactive state (`standard`: 180ms) |
-| `pages::editor` | Active tool selection, canvas zoom/pan, undo/redo feedback | Reactive tool pill + `Canvas` repaint (`draw_image_src`) |
-| `pages::history` | Virtualized `List` scroll & item selection | Native `nsh_core::list` recycling, selected row border/tint |
-| `pages::settings` | Tab switching & live filename pattern preview | `nsh_base::tabs` + instant reactive `FILENAME-GENERATION-001` preview |
+| `pages::capture` | Capture trigger feedback, MP4 recording toggle & pipeline status badge | Status chip reactive state (`standard`: 180ms) |
+| `pages::editor` | 12 live tools, effects, Rotate/Flip, style/format toggles, floating Pin window | Reactive tool pill + cached `ImageSrc` `Canvas` repaint |
+| `pages::history` | Searchable capture list, Copy/Reveal/Edit & Optimistic Undo banner | Reactive rows + undo banner (`fast`: 120ms) |
+| `pages::workflows` | Press-to-record global hotkey capture (`KeyCapture::All`) & live portal badge | Focused capture banner + reactive status pill (`fast`: 120ms) |
+| `pages::settings` | Tab switching, Theme switcher, live filename preview & migration rollback | Instant reactive `FILENAME-GENERATION-001` preview + `set_color_scheme` |
