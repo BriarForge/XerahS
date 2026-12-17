@@ -1,7 +1,344 @@
 //! Upload destinations, bounded history store, and secret-free credential references.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+/// img.fish uploader settings (ShareX / ShareX-Lite compatible).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImgFishConfig {
+    #[serde(rename = "APIKey", alias = "api_key", default)]
+    pub api_key: String,
+    #[serde(rename = "FileIDLength", alias = "file_id_length", default = "default_imgfish_len")]
+    pub file_id_length: i32,
+}
+
+fn default_imgfish_len() -> i32 {
+    8
+}
+
+impl Default for ImgFishConfig {
+    fn default() -> Self {
+        Self {
+            api_key: String::new(),
+            file_id_length: 8,
+        }
+    }
+}
+
+impl std::fmt::Debug for ImgFishConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImgFishConfig")
+            .field("api_key", if self.api_key.is_empty() { &"" } else { &"<REDACTED>" })
+            .field("file_id_length", &self.file_id_length)
+            .finish()
+    }
+}
+
+/// Amazon S3 (and S3-compatible) uploader settings (ShareX / ShareX-Lite compatible).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmazonS3Config {
+    #[serde(rename = "AccessKeyID", alias = "access_key_id", default)]
+    pub access_key_id: String,
+    #[serde(rename = "SecretAccessKey", alias = "secret_access_key", default)]
+    pub secret_access_key: String,
+    #[serde(rename = "Endpoint", alias = "endpoint", default)]
+    pub endpoint: String,
+    #[serde(rename = "Region", alias = "region", default)]
+    pub region: String,
+    #[serde(rename = "UsePathStyle", alias = "use_path_style", default)]
+    pub use_path_style: bool,
+    #[serde(rename = "Bucket", alias = "bucket", default)]
+    pub bucket: String,
+    #[serde(rename = "ObjectPrefix", alias = "object_prefix", default)]
+    pub object_prefix: String,
+    #[serde(rename = "UseCustomCNAME", alias = "use_custom_cname", default)]
+    pub use_custom_cname: bool,
+    #[serde(rename = "CustomDomain", alias = "custom_domain", default)]
+    pub custom_domain: String,
+    #[serde(rename = "StorageClass", alias = "storage_class", default = "default_s3_storage")]
+    pub storage_class: String,
+    #[serde(rename = "SetPublicACL", alias = "set_public_acl", default)]
+    pub set_public_acl: bool,
+    #[serde(rename = "SignedPayload", alias = "signed_payload", default = "default_true")]
+    pub signed_payload: bool,
+    #[serde(rename = "RemoveExtensionImage", alias = "remove_extension_image", default)]
+    pub remove_extension_image: bool,
+}
+
+fn default_s3_storage() -> String {
+    "STANDARD".to_owned()
+}
+fn default_true() -> bool {
+    true
+}
+
+impl Default for AmazonS3Config {
+    fn default() -> Self {
+        Self {
+            access_key_id: String::new(),
+            secret_access_key: String::new(),
+            endpoint: "s3.amazonaws.com".to_owned(),
+            region: "us-east-1".to_owned(),
+            use_path_style: false,
+            bucket: String::new(),
+            object_prefix: "ShareX/%y-%mo".to_owned(),
+            use_custom_cname: false,
+            custom_domain: String::new(),
+            storage_class: "STANDARD".to_owned(),
+            set_public_acl: false,
+            signed_payload: true,
+            remove_extension_image: false,
+        }
+    }
+}
+
+impl std::fmt::Debug for AmazonS3Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AmazonS3Config")
+            .field("access_key_id", if self.access_key_id.is_empty() { &"" } else { &"<REDACTED>" })
+            .field("secret_access_key", if self.secret_access_key.is_empty() { &"" } else { &"<REDACTED>" })
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("object_prefix", &self.object_prefix)
+            .field("use_custom_cname", &self.use_custom_cname)
+            .field("custom_domain", &self.custom_domain)
+            .finish()
+    }
+}
+
+/// Imported ShareX / ShareX-Lite `UploadersConfig.json` subset.
+#[derive(Debug, Clone, Default)]
+pub struct ImportedUploadersConfig {
+    pub amazon_s3: Option<AmazonS3Config>,
+    pub img_fish: Option<ImgFishConfig>,
+}
+
+/// Parses ShareX / ShareX-Lite `UploadersConfig.json` for `AmazonS3Settings` and `ImgFishSettings`.
+pub fn parse_sharex_uploaders_config(raw: &str) -> Result<ImportedUploadersConfig, String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("Invalid UploadersConfig.json: {e}"))?;
+    let amazon_s3 = val
+        .get("AmazonS3Settings")
+        .and_then(|v| serde_json::from_value::<AmazonS3Config>(v.clone()).ok())
+        .filter(|s| !s.bucket.trim().is_empty() || !s.endpoint.trim().is_empty());
+    let img_fish = val
+        .get("ImgFishSettings")
+        .and_then(|v| serde_json::from_value::<ImgFishConfig>(v.clone()).ok());
+    Ok(ImportedUploadersConfig {
+        amazon_s3,
+        img_fish,
+    })
+}
+
+/// HMAC-SHA256 in pure Rust using `sha2::Sha256`.
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = Sha256::digest(key);
+        k[..32].copy_from_slice(&hashed);
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k[i];
+        opad[i] ^= k[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// URI-encodes an S3 path preserving `/` separators per AWS SigV4 spec.
+pub fn s3_uri_encode(path: &str) -> String {
+    let mut out = String::new();
+    for &b in path.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Expands ShareX `%y`, `%mo`, `%d`, `%h`, `%mi`, `%s` tokens in `object_prefix` and joins `filename`.
+pub fn build_s3_object_key(cfg: &AmazonS3Config, filename: &str, now: chrono::DateTime<chrono::Local>) -> String {
+    let prefix = cfg
+        .object_prefix
+        .trim_matches('/')
+        .replace("%y", &now.format("%Y").to_string())
+        .replace("%mo", &now.format("%m").to_string())
+        .replace("%d", &now.format("%d").to_string())
+        .replace("%h", &now.format("%H").to_string())
+        .replace("%mi", &now.format("%M").to_string())
+        .replace("%s", &now.format("%S").to_string());
+    let final_name = if cfg.remove_extension_image {
+        std::path::Path::new(filename)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(filename)
+            .to_owned()
+    } else {
+        filename.to_owned()
+    };
+    if prefix.is_empty() {
+        final_name
+    } else {
+        format!("{prefix}/{final_name}")
+    }
+}
+
+/// Prepared signed AWS S3 `PUT` request (URL, headers, and public URL).
+#[derive(Debug, Clone)]
+pub struct SignedS3Put {
+    pub request_url: String,
+    pub public_url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+/// Resolves endpoint host, region, canonical URI, public URL, and AWS SigV4 headers for `PUT`.
+pub fn sign_s3_put_request(
+    cfg: &AmazonS3Config,
+    object_key: &str,
+    content_type: &str,
+    payload: &[u8],
+    utc_now: chrono::DateTime<chrono::Utc>,
+) -> Result<SignedS3Put, String> {
+    let bucket = cfg.bucket.trim();
+    let raw_ep = cfg.endpoint.trim().trim_end_matches('/');
+    if bucket.is_empty() || raw_ep.is_empty() {
+        return Err("Amazon S3 requires Bucket and Endpoint".to_owned());
+    }
+    if cfg.access_key_id.trim().is_empty() || cfg.secret_access_key.trim().is_empty() {
+        return Err("Amazon S3 requires AccessKeyID and SecretAccessKey".to_owned());
+    }
+    let (scheme, ep_host) = if let Some(rest) = raw_ep.strip_prefix("https://") {
+        ("https://", rest)
+    } else if let Some(rest) = raw_ep.strip_prefix("http://") {
+        ("http://", rest)
+    } else {
+        ("https://", raw_ep)
+    };
+    let region = if !cfg.region.trim().is_empty() {
+        cfg.region.trim().to_owned()
+    } else {
+        "us-east-1".to_owned()
+    };
+    let is_path_style = cfg.use_path_style || bucket.contains('.');
+    let host = if is_path_style {
+        ep_host.to_owned()
+    } else {
+        format!("{bucket}.{ep_host}")
+    };
+    let raw_path = if is_path_style {
+        format!("/{bucket}/{}", object_key.trim_start_matches('/'))
+    } else {
+        format!("/{}", object_key.trim_start_matches('/'))
+    };
+    let canonical_uri = s3_uri_encode(&raw_path);
+    let request_url = format!("{scheme}{host}{canonical_uri}");
+
+    let public_url = if cfg.use_custom_cname && !cfg.custom_domain.trim().is_empty() {
+        let dom = cfg.custom_domain.trim().trim_end_matches('/');
+        let base = if dom.starts_with("http://") || dom.starts_with("https://") {
+            dom.to_owned()
+        } else {
+            format!("https://{dom}")
+        };
+        format!("{base}/{}", s3_uri_encode(object_key.trim_start_matches('/')))
+    } else {
+        request_url.clone()
+    };
+
+    let amz_date = utc_now.format("%Y%m%dT%H%M%SZ").to_string();
+    let date_stamp = utc_now.format("%Y%m%d").to_string();
+    let payload_hash = if cfg.signed_payload {
+        sha256_hex(payload)
+    } else {
+        "UNSIGNED-PAYLOAD".to_owned()
+    };
+
+    let mut signed_map: BTreeMap<String, String> = BTreeMap::new();
+    signed_map.insert("content-type".to_owned(), content_type.to_owned());
+    signed_map.insert("host".to_owned(), host.clone());
+    signed_map.insert("x-amz-content-sha256".to_owned(), payload_hash.clone());
+    signed_map.insert("x-amz-date".to_owned(), amz_date.clone());
+    if cfg.set_public_acl {
+        signed_map.insert("x-amz-acl".to_owned(), "public-read".to_owned());
+    }
+    let sc = cfg.storage_class.trim();
+    if !sc.is_empty() && !sc.eq_ignore_ascii_case("STANDARD") {
+        signed_map.insert("x-amz-storage-class".to_owned(), sc.to_owned());
+    }
+
+    let mut canonical_headers = String::new();
+    let mut signed_headers_list = Vec::new();
+    for (k, v) in &signed_map {
+        canonical_headers.push_str(k);
+        canonical_headers.push(':');
+        canonical_headers.push_str(v.trim());
+        canonical_headers.push('\n');
+        signed_headers_list.push(k.as_str());
+    }
+    let signed_headers = signed_headers_list.join(";");
+    let canonical_request = format!(
+        "PUT\n{canonical_uri}\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+    );
+
+    let credential_scope = format!("{date_stamp}/{region}/s3/aws4_request");
+    let string_to_sign = format!(
+        "AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{}",
+        sha256_hex(canonical_request.as_bytes())
+    );
+
+    let k_date = hmac_sha256(format!("AWS4{}", cfg.secret_access_key.trim()).as_bytes(), date_stamp.as_bytes());
+    let k_region = hmac_sha256(&k_date, region.as_bytes());
+    let k_service = hmac_sha256(&k_region, b"s3");
+    let k_signing = hmac_sha256(&k_service, b"aws4_request");
+    let signature = hex_lower(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+
+    let authorization = format!(
+        "AWS4-HMAC-SHA256 Credential={}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}",
+        cfg.access_key_id.trim()
+    );
+
+    let mut headers = Vec::new();
+    headers.push(("Content-Type".to_owned(), content_type.to_owned()));
+    headers.push(("x-amz-date".to_owned(), amz_date));
+    headers.push(("x-amz-content-sha256".to_owned(), payload_hash));
+    if cfg.set_public_acl {
+        headers.push(("x-amz-acl".to_owned(), "public-read".to_owned()));
+    }
+    if !sc.is_empty() && !sc.eq_ignore_ascii_case("STANDARD") {
+        headers.push(("x-amz-storage-class".to_owned(), sc.to_owned()));
+    }
+    headers.push(("Authorization".to_owned(), authorization));
+
+    Ok(SignedS3Put {
+        request_url,
+        public_url,
+        headers,
+    })
+}
 
 /// ShareX `.sxcu` custom uploader definition (`COMPATIBILITY-CATALOG-001`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,7 +422,7 @@ pub fn extract_sxcu_url(template: &str, response_body: &str) -> Option<String> {
     Some(trimmed.to_owned())
 }
 
-/// Configured upload destination (secrets live only in OS keychain / credential store).
+/// Configured upload destination (secrets live in OS keychain / private 0600 store).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadDestination {
     pub id: String,
@@ -96,28 +433,47 @@ pub struct UploadDestination {
     pub is_default: bool,
     #[serde(default)]
     pub sxcu: Option<CustomUploaderConfig>,
+    #[serde(default)]
+    pub amazon_s3: Option<AmazonS3Config>,
+    #[serde(default)]
+    pub img_fish: Option<ImgFishConfig>,
 }
 
 impl UploadDestination {
     pub fn defaults() -> Vec<Self> {
         vec![
             Self {
+                id: "imgfish".to_owned(),
+                name: "img.fish".to_owned(),
+                kind: "imgfish".to_owned(),
+                endpoint: "https://img.fish/up".to_owned(),
+                enabled: true,
+                is_default: true,
+                sxcu: None,
+                amazon_s3: None,
+                img_fish: Some(ImgFishConfig::default()),
+            },
+            Self {
+                id: "amazon-s3".to_owned(),
+                name: "Amazon S3".to_owned(),
+                kind: "s3".to_owned(),
+                endpoint: "s3.amazonaws.com".to_owned(),
+                enabled: false,
+                is_default: false,
+                sxcu: None,
+                amazon_s3: Some(AmazonS3Config::default()),
+                img_fish: None,
+            },
+            Self {
                 id: "local-folder".to_owned(),
                 name: "Local Pictures Folder".to_owned(),
                 kind: "filesystem".to_owned(),
                 endpoint: "~/Pictures/XerahS".to_owned(),
                 enabled: true,
-                is_default: true,
-                sxcu: None,
-            },
-            Self {
-                id: "custom-http".to_owned(),
-                name: "Custom HTTP Uploader (.sxcu)".to_owned(),
-                kind: "http".to_owned(),
-                endpoint: "https://example.invalid/upload".to_owned(),
-                enabled: false,
                 is_default: false,
                 sxcu: None,
+                amazon_s3: None,
+                img_fish: None,
             },
         ]
     }
@@ -186,5 +542,37 @@ mod tests {
 
         let bad = r#"{"Name":"Bad","RequestURL":"file:///etc/passwd"}"#;
         assert!(parse_sxcu(bad).is_err());
+    }
+
+    #[test]
+    fn amazon_s3_sigv4_handles_dotted_bucket_path_style_and_custom_cname() {
+        let cfg = AmazonS3Config {
+            access_key_id: "AKIAEXAMPLE".to_owned(),
+            secret_access_key: "secret-example".to_owned(),
+            endpoint: "s3.ap-southeast-2.amazonaws.com".to_owned(),
+            region: "ap-southeast-2".to_owned(),
+            use_path_style: false,
+            bucket: "mike.getsharex.com".to_owned(),
+            object_prefix: "ShareX/%y-%mo".to_owned(),
+            use_custom_cname: true,
+            custom_domain: "mcored.com".to_owned(),
+            storage_class: "STANDARD".to_owned(),
+            set_public_acl: false,
+            signed_payload: true,
+            remove_extension_image: false,
+        };
+        let dt = chrono::DateTime::parse_from_rfc3339("2026-12-17T10:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let signed = sign_s3_put_request(&cfg, "ShareX/2026-12/shot.png", "image/png", b"png", dt).unwrap();
+        assert_eq!(
+            signed.request_url,
+            "https://s3.ap-southeast-2.amazonaws.com/mike.getsharex.com/ShareX/2026-12/shot.png"
+        );
+        assert_eq!(signed.public_url, "https://mcored.com/ShareX/2026-12/shot.png");
+        assert!(signed
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Authorization" && v.starts_with("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261217/ap-southeast-2/s3/aws4_request")));
     }
 }

@@ -995,6 +995,7 @@ fn finalize_captured_frame(
     let mut open_editor = false;
     let mut save_to_disk: Option<(PathBuf, u32, u32, Vec<u8>)> = None;
     let mut copy_to_clipboard: Option<(u32, u32, Vec<u8>)> = None;
+    let mut upload_job: Option<(UploadDestination, String, u32, u32, Vec<u8>, bool)> = None;
     let mut hist_snap: Option<HistoryStore> = None;
 
     state().update(|s| {
@@ -1058,6 +1059,9 @@ fn finalize_captured_frame(
         open_editor = selected.iter().any(|a| a == "annotation");
         let want_save = selected.iter().any(|a| a == "save");
         let want_copy = selected.iter().any(|a| a == "image-clipboard");
+        let want_upload = selected.iter().any(|a| a == "upload");
+        let want_copy_url =
+            selected.iter().any(|a| a == "url-clipboard") || s.settings.copy_url_after_upload;
 
         let pipe_out = pipeline::run_pipeline(&RunPipelineInput {
             selected,
@@ -1078,6 +1082,21 @@ fn finalize_captured_frame(
             }
             if want_copy {
                 copy_to_clipboard = Some((w, h, rgba.clone()));
+            }
+        }
+        if want_upload {
+            let remote_dest = s
+                .destinations
+                .iter()
+                .find(|d| d.is_default && d.enabled && d.kind != "filesystem")
+                .or_else(|| {
+                    s.destinations
+                        .iter()
+                        .find(|d| d.enabled && d.kind != "filesystem")
+                })
+                .cloned();
+            if let Some(dest) = remote_dest {
+                upload_job = Some((dest, fname.clone(), w, h, rgba.clone(), want_copy_url));
             }
         }
 
@@ -1133,6 +1152,40 @@ fn finalize_captured_frame(
     } else if let Some((w, h, rgba)) = copy_to_clipboard {
         if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
             let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+        }
+    }
+
+    if let Some((dest, fname, w, h, rgba, copy_url)) = upload_job {
+        if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
+            match xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png) {
+                Ok(url) => {
+                    if copy_url {
+                        let _ = xerahs_platform::default_clipboard_backend().set_text(&url);
+                    }
+                    let _ = xerahs_platform::default_shell_backend()
+                        .notify("XerahS Uploaded", &url);
+                    let mut h_snap = None;
+                    state().update(|s| {
+                        if let Some(first) = s.history.entries.first_mut() {
+                            first.url = Some(url.clone());
+                        }
+                        h_snap = Some(s.history.clone());
+                        s.status_override = Some(if copy_url {
+                            format!("Uploaded to {} → {url} (URL copied)", dest.name)
+                        } else {
+                            format!("Uploaded to {} → {url}", dest.name)
+                        });
+                    });
+                    if let Some(h) = h_snap {
+                        persist_history(&h);
+                    }
+                }
+                Err(err) => {
+                    state().update(|s| {
+                        s.status_override = Some(format!("Upload to {} failed: {err}", dest.name));
+                    });
+                }
+            }
         }
     }
 
@@ -1362,25 +1415,29 @@ pub fn run_ocr_on_canvas() {
 }
 
 pub fn editor_upload_image() {
-    let (w, h, rgba, sxcu, copy_url) = state().with_untracked(|s| {
-        let sxcu = s
+    let (w, h, rgba, dest, copy_url) = state().with_untracked(|s| {
+        let dest = s
             .destinations
             .iter()
-            .find(|d| d.is_default && d.enabled)
-            .and_then(|d| d.sxcu.clone())
-            .or_else(|| s.destinations.iter().find_map(|d| d.sxcu.clone()));
+            .find(|d| d.is_default && d.enabled && d.kind != "filesystem")
+            .or_else(|| {
+                s.destinations
+                    .iter()
+                    .find(|d| d.enabled && d.kind != "filesystem")
+            })
+            .cloned();
         (
             s.canvas_width,
             s.canvas_height,
             s.canvas_rgba.clone(),
-            sxcu,
+            dest,
             s.settings.copy_url_after_upload,
         )
     });
-    let Some(cfg) = sxcu else {
+    let Some(dest) = dest else {
         state().update(|s| {
             s.status_override = Some(
-                "No .sxcu uploader configured — import one on the Destinations page".to_owned(),
+                "No remote uploader configured — import or enable img.fish / Amazon S3 in Destinations".to_owned(),
             );
         });
         return;
@@ -1389,18 +1446,23 @@ pub fn editor_upload_image() {
         return;
     };
     let fname = format!("xerahs-{}.png", Local::now().format("%Y%m%dT%H%M%S"));
-    match xerahs_platform::upload_sxcu(&cfg, &fname, &png) {
+    match xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png) {
         Ok(url) => {
             if copy_url {
                 let _ = xerahs_platform::default_clipboard_backend().set_text(&url);
             }
+            let _ = xerahs_platform::default_shell_backend().notify("XerahS Uploaded", &url);
             let mut hist_snap = None;
             state().update(|s| {
                 if let Some(first) = s.history.entries.first_mut() {
                     first.url = Some(url.clone());
                 }
                 hist_snap = Some(s.history.clone());
-                s.status_override = Some(format!("Uploaded → {url}"));
+                s.status_override = Some(if copy_url {
+                    format!("Uploaded to {} → {url} (URL copied)", dest.name)
+                } else {
+                    format!("Uploaded to {} → {url}", dest.name)
+                });
             });
             if let Some(h) = hist_snap {
                 persist_history(&h);
@@ -1408,7 +1470,7 @@ pub fn editor_upload_image() {
         }
         Err(err) => {
             state().update(|s| {
-                s.status_override = Some(format!("Upload failed: {err}"));
+                s.status_override = Some(format!("Upload to {} failed: {err}", dest.name));
             });
         }
     }
@@ -2018,9 +2080,104 @@ pub fn import_sxcu_draft() {
                     enabled: true,
                     is_default: false,
                     sxcu: Some(cfg.clone()),
+                    amazon_s3: None,
+                    img_fish: None,
                 });
                 s.sxcu_draft.clear();
                 s.status_override = Some(format!("Imported .sxcu uploader '{}'", cfg.name));
+                snap = s.destinations.clone();
+            });
+            persist_destinations(&snap);
+        }
+        Err(err) => {
+            state().update(|s| {
+                s.status_override = Some(err);
+            });
+        }
+    }
+}
+
+/// Imports `AmazonS3Settings` and `ImgFishSettings` from ShareX / ShareX-Lite's
+/// `UploadersConfig.json` (`~/Documents/ShareX/UploadersConfig.json`).
+pub fn import_sharex_uploaders() {
+    let candidates = [
+        expand_tilde("~/Documents/ShareX/UploadersConfig.json"),
+        expand_tilde("~/.config/ShareX/UploadersConfig.json"),
+        expand_tilde("~/.config/ShareX-Lite/UploadersConfig.json"),
+    ];
+    let Some(found) = candidates.into_iter().find(|p| p.exists()) else {
+        state().update(|s| {
+            s.status_override =
+                Some("No ShareX UploadersConfig.json found in ~/Documents/ShareX/".to_owned());
+        });
+        return;
+    };
+    let Ok(raw) = std::fs::read_to_string(&found) else {
+        state().update(|s| {
+            s.status_override = Some(format!("Failed to read {}", found.display()));
+        });
+        return;
+    };
+    match xerahs_core::uploads::parse_sharex_uploaders_config(&raw) {
+        Ok(imported) => {
+            let mut snap = Vec::new();
+            let mut summary = Vec::new();
+            state().update(|s| {
+                if let Some(s3) = imported.amazon_s3 {
+                    let ep_desc = if s3.use_custom_cname && !s3.custom_domain.is_empty() {
+                        format!("{} → https://{}", s3.bucket, s3.custom_domain)
+                    } else {
+                        format!("{} ({})", s3.bucket, s3.endpoint)
+                    };
+                    if let Some(d) = s.destinations.iter_mut().find(|d| d.id == "amazon-s3") {
+                        d.endpoint = ep_desc;
+                        d.enabled = true;
+                        d.amazon_s3 = Some(s3);
+                    } else {
+                        s.destinations.push(UploadDestination {
+                            id: "amazon-s3".to_owned(),
+                            name: "Amazon S3".to_owned(),
+                            kind: "s3".to_owned(),
+                            endpoint: ep_desc,
+                            enabled: true,
+                            is_default: false,
+                            sxcu: None,
+                            amazon_s3: Some(s3),
+                            img_fish: None,
+                        });
+                    }
+                    summary.push("Amazon S3");
+                }
+                if let Some(imf) = imported.img_fish {
+                    let desc = if imf.api_key.is_empty() {
+                        format!("https://img.fish/up (len {})", imf.file_id_length)
+                    } else {
+                        format!("https://img.fish/up (API key set, len {})", imf.file_id_length)
+                    };
+                    if let Some(d) = s.destinations.iter_mut().find(|d| d.id == "imgfish") {
+                        d.endpoint = desc;
+                        d.enabled = true;
+                        d.img_fish = Some(imf);
+                    } else {
+                        s.destinations.push(UploadDestination {
+                            id: "imgfish".to_owned(),
+                            name: "img.fish".to_owned(),
+                            kind: "imgfish".to_owned(),
+                            endpoint: desc,
+                            enabled: true,
+                            is_default: true,
+                            sxcu: None,
+                            amazon_s3: None,
+                            img_fish: Some(imf),
+                        });
+                    }
+                    summary.push("img.fish");
+                }
+                s.status_override = Some(format!(
+                    "Imported {} from {}",
+                    summary.join(" + "),
+                    found.display()
+                ));
                 snap = s.destinations.clone();
             });
             persist_destinations(&snap);

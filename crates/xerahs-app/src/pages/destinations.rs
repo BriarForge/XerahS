@@ -16,6 +16,28 @@ pub fn destinations_page() -> impl IntoElement {
             ))
             .child(
                 ui::card()
+                    .child(ui::section_title("Import ShareX / ShareX-Lite Uploaders (Amazon S3 & img.fish)"))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                text("Reads AmazonS3Settings and ImgFishSettings from ~/Documents/ShareX/UploadersConfig.json (stored privately at 0600).")
+                                    .text_size(px(12.0))
+                                    .text_color(move || theme().muted_foreground),
+                            )
+                            .child(ui::primary_btn_id(
+                                "import-sharex-uploaders",
+                                "Import S3 & img.fish",
+                                None,
+                                store::import_sharex_uploaders,
+                            )),
+                    ),
+            )
+            .child(
+                ui::card()
                     .child(ui::section_title("Import ShareX Custom Uploader (.sxcu)"))
                     .child(
                         text("Paste a ShareX .sxcu JSON definition (HTTP/HTTPS endpoints only).")
@@ -69,9 +91,12 @@ pub fn destinations_page() -> impl IntoElement {
                                                 .text_color(move || theme().foreground),
                                         )
                                         .child(
-                                            text(format!("{} · {}", item.kind, item.endpoint))
-                                                .text_size(px(12.0))
-                                                .text_color(move || theme().muted_foreground),
+                                            text(move || {
+                                                let cur = d.get();
+                                                format!("{} · {}", cur.kind, cur.endpoint)
+                                            })
+                                            .text_size(px(12.0))
+                                            .text_color(move || theme().muted_foreground),
                                         ),
                                 )
                                 .child(ui::secondary_btn_reactive(

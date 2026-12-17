@@ -133,6 +133,146 @@ pub fn encode_image_rgba(
     Ok(out.into_inner())
 }
 
+/// Uploads file bytes to `img.fish` (`POST https://img.fish/up`) and returns the public link URL.
+pub fn upload_imgfish(
+    cfg: &xerahs_core::uploads::ImgFishConfig,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<String, PlatformError> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return Ok(format!("https://img.fish/headless-{filename}"));
+    }
+    let len = cfg.file_id_length.clamp(8, 32);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("xerahs-if-{}-{ts}.bin", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| PlatformError::Io(e.to_string()))?;
+
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args([
+        "-sS",
+        "--fail-with-body",
+        "-X",
+        "POST",
+        "-H",
+        "Accept: application/json",
+    ]);
+    if !cfg.api_key.trim().is_empty() {
+        cmd.args(["-H", &format!("x-api-key: {}", cfg.api_key.trim())]);
+    }
+    cmd.args([
+        "-F",
+        &format!("length={len}"),
+        "-F",
+        &format!("file=@{};filename={filename}", tmp.display()),
+        "https://img.fish/up",
+    ]);
+
+    let out = cmd.output();
+    let _ = std::fs::remove_file(&tmp);
+
+    let out = out.map_err(|e| PlatformError::Unavailable(format!("curl unavailable: {e}")))?;
+    let body = String::from_utf8_lossy(&out.stdout).into_owned();
+    if !out.status.success() {
+        let err_msg = String::from_utf8_lossy(&out.stderr);
+        return Err(PlatformError::Io(format!(
+            "img.fish HTTP failure: {} {}",
+            body.trim(),
+            err_msg.trim()
+        )));
+    }
+    let val: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|e| PlatformError::Io(format!("invalid img.fish JSON: {e}")))?;
+    if let Some(err) = val.get("error").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        return Err(PlatformError::Io(format!("img.fish error: {err}")));
+    }
+    val.get("link")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| PlatformError::Io("img.fish response missing 'link'".to_owned()))
+}
+
+/// Uploads file bytes to Amazon S3 (or S3-compatible service) via AWS SigV4 `PUT`
+/// and returns the public URL (respecting `CustomDomain` / `UseCustomCNAME`).
+pub fn upload_amazon_s3(
+    cfg: &xerahs_core::uploads::AmazonS3Config,
+    filename: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> Result<String, PlatformError> {
+    let key = xerahs_core::uploads::build_s3_object_key(cfg, filename, chrono::Local::now());
+    let signed = xerahs_core::uploads::sign_s3_put_request(
+        cfg,
+        &key,
+        content_type,
+        bytes,
+        chrono::Utc::now(),
+    )
+    .map_err(PlatformError::PermissionDenied)?;
+
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return Ok(signed.public_url);
+    }
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("xerahs-s3-{}-{ts}.bin", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| PlatformError::Io(e.to_string()))?;
+
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args(["-sS", "--fail-with-body", "-X", "PUT"]);
+    for (k, v) in &signed.headers {
+        cmd.args(["-H", &format!("{k}: {v}")]);
+    }
+    cmd.args(["--data-binary", &format!("@{}", tmp.display()), &signed.request_url]);
+
+    let out = cmd.output();
+    let _ = std::fs::remove_file(&tmp);
+
+    let out = out.map_err(|e| PlatformError::Unavailable(format!("curl unavailable: {e}")))?;
+    if !out.status.success() {
+        let body = String::from_utf8_lossy(&out.stdout);
+        let err_msg = String::from_utf8_lossy(&out.stderr);
+        return Err(PlatformError::Io(format!(
+            "Amazon S3 PUT failed: {} {}",
+            body.trim(),
+            err_msg.trim()
+        )));
+    }
+    Ok(signed.public_url)
+}
+
+/// Uploads file bytes using any configured [`UploadDestination`] (`imgfish`, `s3`, or `sxcu`).
+pub fn upload_to_destination(
+    dest: &xerahs_core::uploads::UploadDestination,
+    filename: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> Result<String, PlatformError> {
+    if let Some(ref s3) = dest.amazon_s3 {
+        if dest.kind == "s3" {
+            return upload_amazon_s3(s3, filename, content_type, bytes);
+        }
+    }
+    if let Some(ref imf) = dest.img_fish {
+        if dest.kind == "imgfish" {
+            return upload_imgfish(imf, filename, bytes);
+        }
+    }
+    if let Some(ref sxcu) = dest.sxcu {
+        return upload_sxcu(sxcu, filename, bytes);
+    }
+    Err(PlatformError::Unavailable(format!(
+        "destination '{}' ({}) is not a remote uploader",
+        dest.name, dest.kind
+    )))
+}
+
 /// Uploads file bytes using a validated ShareX `.sxcu` custom uploader config
 /// and extracts the resulting URL via `extract_sxcu_url`.
 pub fn upload_sxcu(
