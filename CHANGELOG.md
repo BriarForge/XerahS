@@ -4,7 +4,9 @@ All notable changes to XerahS are documented in this file.
 
 ## [Unreleased]
 
-- **Unified Native Shell (NSH) Architecture ([BXIP002](docs/proposals/BXIP002-nsh-unified-native-architecture.md)):** Single Pure Rust workspace targeting Linux (GTK 4 + Wayland `layer-shell`), macOS (AppKit), Windows (Win32/D2D), iOS, and Android, pinning `ShareX/nsh` at `6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf` (`0.10.0+kovaforge.1`).
+## [XerahS 0.1.0](https://github.com/BriarForge/XerahS/releases/tag/v0.1.0) - 2026-12-17
+
+- **Unified Native Shell (NSH) Architecture ([BXIP002](docs/proposals/BXIP002-nsh-unified-native-architecture.md)):** Single Pure Rust workspace targeting Linux (GTK 4 + Wayland `layer-shell`), macOS (AppKit), Windows (Win32/D2D), iOS, and Android, pinning `ShareX/nsh` at `6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf` (`0.10.0+kovaforge.1`), with official XerahS app icons (`assets/icon.{png,icns,ico}`).
 - **Contract Conformance:** **203/203** English Product Contract conformance vectors passing across all 9 vector capabilities and **10/10** Rust workspace & NSH Headless tests passing.
 - **Cross-Platform OS Backends (`xerahs-platform`):** Native Linux (`slurp`/`grim`/`hyprctl`/`wl-copy`/`wf-recorder`/`secret-tool`/`tesseract`), macOS (`screencapture`/`pbcopy`/`osascript`/`security`), Windows (.NET/Win32 capture, clipboard, `explorer`, `ffmpeg`, DPAPI), and deterministic Headless backends.
 - **Press-to-Record Global Hotkeys:** ShareX-Lite-style click-to-record hotkey capture in **Workflows** (`Ctrl+4`) with live modifier preview, manual override, custom workflow builder, automatic `~/.config/xerahs/workflows.json` persistence, and automatic `com.xerahs.app.desktop` registration for `xdg-desktop-portal` + Hyprland IPC binds.

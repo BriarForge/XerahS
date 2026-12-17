@@ -35,7 +35,7 @@ fn ensure_linux_desktop_entry() {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| "xerahs-app".to_owned());
     let contents = format!(
-        "[Desktop Entry]\nType=Application\nName=XerahS\nComment=Screen capture, annotation, and sharing\nExec=\"{exec}\"\nTerminal=false\nCategories=Utility;Graphics;\nStartupWMClass=com.xerahs.app\n"
+        "[Desktop Entry]\nType=Application\nName=XerahS\nComment=Screen capture, annotation, and sharing\nExec=\"{exec}\"\nIcon=com.xerahs.app\nTerminal=false\nCategories=Utility;Graphics;\nStartupWMClass=com.xerahs.app\n"
     );
     if std::fs::create_dir_all(&apps_dir).is_ok() {
         if let Err(err) = std::fs::write(&desktop_file, contents) {
