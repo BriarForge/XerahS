@@ -1,0 +1,2196 @@
+{
+  "platform": "linux",
+  "edition": "nsh",
+  "capabilities": [
+    "CORE-PLATFORM-001",
+    "EDITOR-ANNOTATIONS-001",
+    "EDITOR-CANVAS-001",
+    "EDITOR-SESSION-001",
+    "EDITOR-SETTINGS-001",
+    "FILENAME-GENERATION-001",
+    "MOBILE-PLATFORM-001",
+    "POST-CAPTURE-ACTIONS-001",
+    "REGION-CAPTURE-001"
+  ],
+  "passed": 203,
+  "failed": 0,
+  "vectors": [
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-success-is-processed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-single-client-error-is-released",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-server-error-then-success-is-processed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-timeout-without-response-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-network-error-without-response-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-stopped-before-request-is-released",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-stopped-mid-request-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-crash-with-sending-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-crash-with-sending-empty-runtime-fields-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-server-error-then-stopped-before-second-request-is-released",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-server-errors-on-every-retry-is-released",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-lost-reply-then-server-error-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-lost-reply-then-success-is-acknowledged",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-answered-retries-but-crash-sending-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-keeps-live-file",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-prunes-deleted-file",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-prunes-changed-file",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-keeps-missing-parent-root",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-never-prunes-sending",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-accepted-without-usable-result-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "publication-server-error-then-accepted-without-usable-result-is-unconfirmed",
+      "operation": "watch-publication-disposition",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-keeps-unmounted-root-whose-mountpoint-remains",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-keeps-remounted-root-unchanged-file",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-keeps-when-parent-changes-during-observation",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-keeps-legacy-key-without-identity",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-adopts-identity-from-unchanged-file",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-adoption-does-not-prune-in-same-write",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-prunes-after-identity-is-recorded",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-does-not-refresh-different-identity",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-drops-identity-of-unreferenced-parent",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "retain-conflicting-adoption-adopts-nothing",
+      "operation": "watch-retain",
+      "requirements": [
+        "CORE-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-agreement-exactly-at-threshold",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-agreement-below-threshold",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-thin-overlap-is-not-evidence",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-repeating-content-scales-down-not-guess",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-clear-margin-on-perfect-agreement",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-no-offset-carries-no-evidence",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-impossible-counts-are-refused",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "CORE-PLATFORM-001",
+      "vector_id": "scroll-join-configured-looser-threshold-is-honored",
+      "operation": "scroll-join-disposition",
+      "requirements": [
+        "CORE-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-one-maps-to-letter-a",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-lowercase-one-maps-to-a",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-zero-renders-as-digits-in-every-style",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-negative-renders-as-digits",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-z-then-bijective-rollover",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-rollover-continues-double-letter",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-rollover-az",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-rollover-triple-letter-a",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-roman-subtractive-four",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-roman-lowercase-nine",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-roman-max-classical",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-roman-above-classical-continues-with-m",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-format-style-spelling-is-case-insensitive",
+      "operation": "step-format",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-empty-document-starts-at-one",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-explicit-start-on-empty-document",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-one-past-highest-wins-over-lower-start",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-start-floors-a-low-highest",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-reset-restarts-future-allocation-only",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-reset-without-explicit-start-uses-one",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-ANNOTATIONS-001",
+      "vector_id": "step-allocation-start-is-clamped-to-the-decided-bound",
+      "operation": "step-allocation",
+      "requirements": [
+        "EA-009"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-CANVAS-001",
+      "vector_id": "rotate-90-clockwise",
+      "operation": "apply-operations",
+      "requirements": [],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-CANVAS-001",
+      "vector_id": "center-expand-canvas",
+      "operation": "apply-operations",
+      "requirements": [],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-CANVAS-001",
+      "vector_id": "viewport-only",
+      "operation": "apply-operations",
+      "requirements": [],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "reverse-drag-rectangle",
+      "operation": "history",
+      "requirements": [
+        "ES-003",
+        "ES-005",
+        "ES-023",
+        "ES-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "zero-area-rectangle-rejected",
+      "operation": "history",
+      "requirements": [
+        "ES-003",
+        "ES-005"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "undo-redo-move",
+      "operation": "history",
+      "requirements": [
+        "ES-005",
+        "ES-006"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "branch-clears-redo",
+      "operation": "history",
+      "requirements": [
+        "ES-006",
+        "ES-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "selection-is-not-history",
+      "operation": "history",
+      "requirements": [
+        "ES-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "style-without-selection-changes-tool-only",
+      "operation": "history",
+      "requirements": [
+        "ES-003",
+        "ES-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "undo-to-checkpoint-is-clean",
+      "operation": "history",
+      "requirements": [
+        "ES-027"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "truncated-checkpoint-stays-dirty",
+      "operation": "history",
+      "requirements": [
+        "ES-006",
+        "ES-027"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "delete-and-undo-restores-selection",
+      "operation": "history",
+      "requirements": [
+        "ES-006",
+        "ES-007"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "render-stroke-coverage",
+      "operation": "render",
+      "requirements": [
+        "ES-009",
+        "ES-010",
+        "ES-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "render-opacity-applied-once",
+      "operation": "render",
+      "requirements": [
+        "ES-010",
+        "ES-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "render-fill-with-opacity",
+      "operation": "render",
+      "requirements": [
+        "ES-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "empty-document-removes-sidecar",
+      "operation": "save-sidecar",
+      "requirements": [
+        "ES-014"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "empty-document-shadows-baseline-sidecar",
+      "operation": "save-sidecar",
+      "requirements": [
+        "ES-014",
+        "ES-030"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "empty-document-replaces-default-when-baseline-present",
+      "operation": "save-sidecar",
+      "requirements": [
+        "ES-014",
+        "ES-030"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "empty-document-no-intent-leaves-baseline",
+      "operation": "save-sidecar",
+      "requirements": [
+        "ES-014",
+        "ES-030"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "newer-version-read-only-failure",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-015",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "duplicate-annotation-ids-rejected",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-017",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "oversized-canvas-rejected-before-allocation",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-017",
+        "ES-028",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "unknown-fields-and-types-round-trip",
+      "operation": "round-trip",
+      "requirements": [
+        "ES-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "sidecar-default-path",
+      "operation": "sidecar-path",
+      "requirements": [
+        "ES-030"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "sidecar-baseline-fallback",
+      "operation": "sidecar-path",
+      "requirements": [
+        "ES-030"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "path-traversal-reports-document-invalid",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-017",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "unsafe-extension-reports-document-invalid",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-017",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "too-large-outranks-traversal",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-017",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SESSION-001",
+      "vector_id": "version-outranks-traversal",
+      "operation": "parse-document",
+      "requirements": [
+        "ES-017",
+        "ES-029"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-field-isolation",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "recent-deduplication",
+      "operation": "recent-files-add",
+      "requirements": [
+        "ESET-012"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "unknown-round-trip",
+      "operation": "settings-round-trip",
+      "requirements": [
+        "ESET-002",
+        "ESET-003"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-boolean",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-boolean",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-integer",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-integer",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-009",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-number",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-number",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-009",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-string",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-008",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-string",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-008",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-enum",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-enum",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-color",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-007",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-color",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-007",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "defaults-collection",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-001",
+        "ESET-012",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "EDITOR-SETTINGS-001",
+      "vector_id": "invalid-collection",
+      "operation": "load-settings",
+      "requirements": [
+        "ESET-002",
+        "ESET-012",
+        "ESET-015"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "date-counter",
+      "operation": "expand",
+      "requirements": [
+        "FN-002",
+        "FN-004",
+        "FN-007",
+        "FN-018"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "twelve-hour",
+      "operation": "expand",
+      "requirements": [
+        "FN-003",
+        "FN-020"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "twelve-hour-midnight-and-milliseconds",
+      "operation": "expand",
+      "requirements": [
+        "FN-002",
+        "FN-003",
+        "FN-020"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "twelve-hour-noon",
+      "operation": "expand",
+      "requirements": [
+        "FN-003",
+        "FN-020"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "calendar-names-and-week",
+      "operation": "expand",
+      "requirements": [
+        "FN-002",
+        "FN-020"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "unix-seconds",
+      "operation": "expand",
+      "requirements": [
+        "FN-002",
+        "FN-020"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "counter-once",
+      "operation": "expand",
+      "requirements": [
+        "FN-007"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "counter-base36",
+      "operation": "expand",
+      "requirements": [
+        "FN-007",
+        "FN-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "counter-hex-padding",
+      "operation": "expand",
+      "requirements": [
+        "FN-007"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "counter-width-never-truncates",
+      "operation": "expand",
+      "requirements": [
+        "FN-007"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "counter-overflow",
+      "operation": "expand",
+      "requirements": [
+        "FN-025",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "longest-token-match",
+      "operation": "expand",
+      "requirements": [
+        "FN-018"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "case-sensitive-unknown-token",
+      "operation": "expand",
+      "requirements": [
+        "FN-010",
+        "FN-018"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "brace-after-plain-token-is-literal",
+      "operation": "expand",
+      "requirements": [
+        "FN-019"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "unknown-and-literal-percent",
+      "operation": "expand",
+      "requirements": [
+        "FN-010"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "window-metadata",
+      "operation": "expand",
+      "requirements": [
+        "FN-005",
+        "FN-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "window-title-trim-space-and-sanitize",
+      "operation": "expand",
+      "requirements": [
+        "FN-005",
+        "FN-011",
+        "FN-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "url-mode-percent-encoding",
+      "operation": "expand",
+      "requirements": [
+        "FN-005",
+        "FN-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "text-mode-environment-unchanged",
+      "operation": "expand",
+      "requirements": [
+        "FN-006",
+        "FN-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "portable-invalid-characters",
+      "operation": "expand",
+      "requirements": [
+        "FN-011"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "trailing-spaces-and-periods",
+      "operation": "expand",
+      "requirements": [
+        "FN-011",
+        "FN-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "reserved-device-name",
+      "operation": "expand",
+      "requirements": [
+        "FN-011",
+        "FN-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "reserved-device-name-with-extension",
+      "operation": "expand",
+      "requirements": [
+        "FN-011",
+        "FN-013",
+        "FN-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "not-reserved-com10",
+      "operation": "expand",
+      "requirements": [
+        "FN-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "extension-is-not-a-token",
+      "operation": "expand",
+      "requirements": [
+        "FN-013",
+        "FN-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "empty-result",
+      "operation": "expand",
+      "requirements": [
+        "FN-004",
+        "FN-013"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "blank-pattern-does-not-advance-counter",
+      "operation": "expand",
+      "requirements": [
+        "FN-007",
+        "FN-013"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "blank-pattern-text-mode",
+      "operation": "expand",
+      "requirements": [
+        "FN-013"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "max-length-preserves-extension",
+      "operation": "expand",
+      "requirements": [
+        "FN-014",
+        "FN-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "max-length-counts-scalar-values",
+      "operation": "expand",
+      "requirements": [
+        "FN-014"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "extension-exceeds-max-length",
+      "operation": "expand",
+      "requirements": [
+        "FN-023",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "path-mode-components",
+      "operation": "expand",
+      "requirements": [
+        "FN-012",
+        "FN-022",
+        "FN-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "path-mode-rejects-traversal",
+      "operation": "expand",
+      "requirements": [
+        "FN-012",
+        "FN-024",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "path-mode-rejects-absolute",
+      "operation": "expand",
+      "requirements": [
+        "FN-012",
+        "FN-024",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "path-mode-rejects-drive",
+      "operation": "expand",
+      "requirements": [
+        "FN-012",
+        "FN-024",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-alphanumeric-with-rejection",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-digits-with-rejection",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-hex-both-cases",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-non-ambiguous",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-018",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-single-without-argument",
+      "operation": "expand",
+      "requirements": [
+        "FN-019",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-words",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-emoji",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "guid-lower-and-upper",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-source-exhausted",
+      "operation": "expand",
+      "requirements": [
+        "FN-021",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "invalid-repeat-does-not-consume-counter",
+      "operation": "expand",
+      "requirements": [
+        "FN-008",
+        "FN-016",
+        "FN-019",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "non-numeric-repeat",
+      "operation": "expand",
+      "requirements": [
+        "FN-019",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "unterminated-argument",
+      "operation": "expand",
+      "requirements": [
+        "FN-019",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-wide-last-line",
+      "operation": "expand",
+      "requirements": [
+        "FN-009",
+        "FN-021",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-wide-rejection-and-following-token",
+      "operation": "expand",
+      "requirements": [
+        "FN-009",
+        "FN-021",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-wide-partial-draw",
+      "operation": "expand",
+      "requirements": [
+        "FN-009",
+        "FN-021",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-wide-preview-byte-order",
+      "operation": "preview",
+      "requirements": [
+        "FN-015",
+        "FN-021",
+        "FN-027"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-line",
+      "operation": "expand",
+      "requirements": [
+        "FN-009",
+        "FN-021",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-permission-denied",
+      "operation": "expand",
+      "requirements": [
+        "FN-009",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "random-file-empty",
+      "operation": "expand",
+      "requirements": [
+        "FN-009",
+        "FN-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "FILENAME-GENERATION-001",
+      "vector_id": "preview-does-not-commit",
+      "operation": "preview",
+      "requirements": [
+        "FN-015",
+        "FN-027"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "MOBILE-PLATFORM-001",
+      "vector_id": "share-intake-classifies-in-order",
+      "operation": "share-intake",
+      "requirements": [
+        "MOB-003"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "MOBILE-PLATFORM-001",
+      "vector_id": "filename-mobile-context",
+      "operation": "expand",
+      "requirements": [
+        "MOB-008"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "MOBILE-PLATFORM-001",
+      "vector_id": "desktop-only-actions-skip-honestly",
+      "operation": "run-pipeline",
+      "requirements": [
+        "MOB-002"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "clipboard-failure-continues",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-004",
+        "PCA-005",
+        "PCA-006"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "missing-file-dependency",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-004",
+        "PCA-018"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "selection-cancel",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-009",
+        "PCA-010",
+        "PCA-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "catalogue-order-not-selection-order",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-002",
+        "PCA-008",
+        "PCA-017",
+        "PCA-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "failed-transformation-keeps-last-valid-media",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-003",
+        "PCA-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "upload-without-save-uses-temporary-file",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-006",
+        "PCA-019"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "upload-temporary-not-permitted",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-018",
+        "PCA-019"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "save-failure-fallbacks",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-004",
+        "PCA-007",
+        "PCA-018",
+        "PCA-019"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "save-as-satisfies-saved-file",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-018"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "cancel-between-actions",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-010",
+        "PCA-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "cancel-during-uninterruptible-action",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-010",
+        "PCA-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "before-upload-declined",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-017",
+        "PCA-020"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "delete-guard-after-failed-upload",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "delete-after-successful-upload",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-021"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "selection-window-replaces-action-set",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-009",
+        "PCA-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "ocr-clipboard-depends-on-ocr",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-004",
+        "PCA-018"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "url-clipboard-after-upload",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-004",
+        "PCA-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "url-clipboard-depends-on-upload",
+      "operation": "run-pipeline",
+      "requirements": [
+        "PCA-004",
+        "PCA-018",
+        "PCA-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "POST-CAPTURE-ACTIONS-001",
+      "vector_id": "legacy-flags-map-to-actions",
+      "operation": "map-legacy-flags",
+      "requirements": [
+        "PCA-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "reverse-drag",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-006",
+        "RC-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "negative-origin-monitor",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-004",
+        "RC-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "mixed-scale-cross-monitor",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-004",
+        "RC-012",
+        "RC-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "fractional-scale-floors",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-004",
+        "RC-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "fractional-logical-edge-reaches-physical-edge",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-022",
+        "RC-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "negative-origin-scaled",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-004",
+        "RC-022"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "point-beyond-display-is-clamped",
+      "operation": "map-selection",
+      "requirements": [
+        "RC-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "keyboard-move-stops-at-edge",
+      "operation": "keyboard-adjust",
+      "requirements": [
+        "RC-010",
+        "RC-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "keyboard-move-single-step",
+      "operation": "keyboard-adjust",
+      "requirements": [
+        "RC-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "keyboard-resize-keeps-one-pixel",
+      "operation": "keyboard-adjust",
+      "requirements": [
+        "RC-024"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "uncovered-area-is-transparent",
+      "operation": "composite-coverage",
+      "requirements": [
+        "RC-012",
+        "RC-023"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "zero-area-not-confirmable",
+      "operation": "state-events",
+      "requirements": [
+        "RC-006",
+        "RC-009",
+        "RC-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "cancel-selected",
+      "operation": "state-events",
+      "requirements": [
+        "RC-008"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "quick-confirm-completes",
+      "operation": "state-events",
+      "requirements": [
+        "RC-007",
+        "RC-017",
+        "RC-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "explicit-confirm-with-enter",
+      "operation": "state-events",
+      "requirements": [
+        "RC-007",
+        "RC-009",
+        "RC-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "terminal-events-ignored",
+      "operation": "state-events",
+      "requirements": [
+        "RC-016",
+        "RC-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "permission-denied-shows-no-overlay",
+      "operation": "state-events",
+      "requirements": [
+        "RC-001",
+        "RC-002",
+        "RC-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "topology-change-cancels",
+      "operation": "state-events",
+      "requirements": [
+        "RC-003",
+        "RC-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "capture-failure-keeps-last-region",
+      "operation": "state-events",
+      "requirements": [
+        "RC-017",
+        "RC-018",
+        "RC-025"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "click-selects-snapped-window",
+      "operation": "state-events",
+      "requirements": [
+        "RC-011",
+        "RC-026"
+      ],
+      "passed": true,
+      "problems": []
+    },
+    {
+      "capability": "REGION-CAPTURE-001",
+      "vector_id": "last-region-invalid-after-topology-change",
+      "operation": "last-region",
+      "requirements": [
+        "RC-017",
+        "RC-027"
+      ],
+      "passed": true,
+      "problems": []
+    }
+  ]
+}

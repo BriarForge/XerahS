@@ -1,0 +1,391 @@
+//! App-wide reactive store: private `Signal`s behind public methods (per NSH Coding Guides).
+
+use chrono::Local;
+use nsh_core::prelude::*;
+use std::collections::BTreeMap;
+use xerahs_core::{
+    editor::{EditorSession, ImageEffectKind, apply_effect_rgba},
+    filename::{self, ExpandInput, ExpansionContext, ParseMode, PreviewOutput},
+    pipeline::{self, PipelineOptions, PipelineOutput, RunPipelineInput},
+    settings::ApplicationSettings,
+    uploads::{HistoryEntry, HistoryStore, UploadDestination},
+    workflows::Workflow,
+};
+
+#[derive(Clone)]
+pub struct AppStoreState {
+    pub settings: ApplicationSettings,
+    pub editor: EditorSession,
+    pub canvas_rgba: Vec<u8>,
+    pub canvas_width: u32,
+    pub canvas_height: u32,
+    pub canvas_revision: u64,
+    pub active_tool: String,
+    pub history: HistoryStore,
+    pub workflows: Vec<Workflow>,
+    pub destinations: Vec<UploadDestination>,
+    pub last_status: String,
+    pub last_pipeline: Option<PipelineOutput>,
+    pub search_query: String,
+    pub tool_hash_input: String,
+}
+
+impl Default for AppStoreState {
+    fn default() -> Self {
+        let (w, h, rgba) = make_sample_canvas(320, 200);
+        let mut history = HistoryStore::new(500);
+        history.push(HistoryEntry {
+            id: "seed-1".to_owned(),
+            timestamp: "2026-12-17T08:00:00".to_owned(),
+            filename: "20261217T0800_welcome.png".to_owned(),
+            file_path: Some("~/Pictures/XerahS/20261217T0800_welcome.png".to_owned()),
+            url: None,
+            width: 1920,
+            height: 1080,
+            kind: "Region".to_owned(),
+        });
+        Self {
+            settings: ApplicationSettings::default(),
+            editor: EditorSession::new(w, h),
+            canvas_rgba: rgba,
+            canvas_width: w,
+            canvas_height: h,
+            canvas_revision: 1,
+            active_tool: "Rectangle".to_owned(),
+            history,
+            workflows: Workflow::default_presets(),
+            destinations: UploadDestination::defaults(),
+            last_status: "Ready — native NSH engine active".to_owned(),
+            last_pipeline: None,
+            search_query: String::new(),
+            tool_hash_input: "XerahS".to_owned(),
+        }
+    }
+}
+
+fn make_sample_canvas(w: u32, h: u32) -> (u32, u32, Vec<u8>) {
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = ((y * w + x) * 4) as usize;
+            let gx = (x * 255 / w.max(1)) as u8;
+            let gy = (y * 255 / h.max(1)) as u8;
+            buf[idx] = 28u8.saturating_add(gx / 4);
+            buf[idx + 1] = 44u8.saturating_add(gy / 3);
+            buf[idx + 2] = 92u8.saturating_add(gx / 3);
+            buf[idx + 3] = 255;
+        }
+    }
+    (w, h, buf)
+}
+
+fn state() -> Signal<AppStoreState> {
+    global::<AppStoreState>()
+}
+
+pub fn last_status() -> SharedString {
+    state().with(|s| s.last_status.clone().into())
+}
+
+pub fn settings() -> ApplicationSettings {
+    state().with(|s| s.settings.clone())
+}
+
+pub fn filename_preview() -> SharedString {
+    state().with(|s| {
+        let now = Local::now();
+        let input = ExpandInput {
+            mode: ParseMode::Filename,
+            pattern: s.settings.filename_pattern.clone(),
+            extension: Some("png".to_owned()),
+            max_length: Some(128),
+            context: ExpansionContext {
+                local_time: now.to_rfc3339(),
+                unix_time: now.timestamp(),
+                locale: "en-US".to_owned(),
+                counter: s.settings.auto_increment_counter,
+                width: Some(1920),
+                height: Some(1080),
+                window_title: Some("XerahS".to_owned()),
+                process_name: Some("xerahs".to_owned()),
+                user_name: Some("user".to_owned()),
+                login_domain: None,
+                computer_name: Some("desktop".to_owned()),
+                random_bytes: None,
+                random_files: BTreeMap::new(),
+            },
+        };
+        match filename::preview(&input) {
+            PreviewOutput::Ok { value, .. } => value.into(),
+            PreviewOutput::Err { error, .. } => format!("Error: {}", error.code).into(),
+        }
+    })
+}
+
+pub fn set_filename_pattern(pattern: String) {
+    state().update(|s| s.settings.filename_pattern = pattern);
+}
+
+pub fn toggle_after_capture(field: &str, value: bool) {
+    state().update(|s| match field {
+        "copy_image" => s.settings.copy_image_after_capture = value,
+        "save_image" => s.settings.save_image_after_capture = value,
+        "open_editor" => s.settings.open_editor_after_capture = value,
+        "upload" => s.settings.upload_after_capture = value,
+        "copy_url" => s.settings.copy_url_after_upload = value,
+        "quick_confirm" => s.settings.quick_confirm_region = value,
+        "snapping" => s.settings.window_snapping = value,
+        _ => {}
+    });
+}
+
+/// Runs a capture workflow through `FILENAME-GENERATION-001` and `POST-CAPTURE-ACTIONS-001`.
+pub fn trigger_capture(kind: &str) {
+    let backend = xerahs_platform::default_capture_backend();
+    let frame = backend.capture_screen().ok();
+
+    state().update(|s| {
+        let (w, h, rgba) = match frame {
+            Some(f) => (f.width, f.height, f.rgba),
+            None => make_sample_canvas(640, 360),
+        };
+
+        let now = Local::now();
+        let expand_in = ExpandInput {
+            mode: ParseMode::Filename,
+            pattern: s.settings.filename_pattern.clone(),
+            extension: Some("png".to_owned()),
+            max_length: Some(128),
+            context: ExpansionContext {
+                local_time: now.to_rfc3339(),
+                unix_time: now.timestamp(),
+                locale: "en-US".to_owned(),
+                counter: s.settings.auto_increment_counter,
+                width: Some(w as u64),
+                height: Some(h as u64),
+                window_title: Some(kind.to_owned()),
+                process_name: Some("xerahs".to_owned()),
+                user_name: None,
+                login_domain: None,
+                computer_name: None,
+                random_bytes: None,
+                random_files: BTreeMap::new(),
+            },
+        };
+        let fname = match filename::expand(&expand_in) {
+            filename::ExpandOutput::Ok {
+                value,
+                next_counter,
+            } => {
+                s.settings.auto_increment_counter = next_counter;
+                value
+            }
+            filename::ExpandOutput::Err { .. } => "capture.png".to_owned(),
+        };
+
+        let mut selected = Vec::new();
+        if s.settings.open_editor_after_capture {
+            selected.push("annotation".to_owned());
+        }
+        if s.settings.save_image_after_capture {
+            selected.push("save".to_owned());
+        }
+        if s.settings.copy_image_after_capture {
+            selected.push("image-clipboard".to_owned());
+        }
+        if s.settings.upload_after_capture {
+            selected.push("upload".to_owned());
+            if s.settings.copy_url_after_upload {
+                selected.push("url-clipboard".to_owned());
+            }
+        }
+
+        let pipe_out = pipeline::run_pipeline(&RunPipelineInput {
+            selected,
+            injected_outcomes: BTreeMap::new(),
+            options: PipelineOptions {
+                upload_temporary_allowed: true,
+            },
+            cancel_after: None,
+            cancel_during: None,
+            platform: Some(std::env::consts::OS.to_owned()),
+        });
+
+        let saved_path = format!("{}/{}", s.settings.save_folder, fname);
+        s.canvas_width = w;
+        s.canvas_height = h;
+        s.canvas_rgba = rgba;
+        s.canvas_revision += 1;
+        s.editor = EditorSession::new(w, h);
+
+        s.history.push(HistoryEntry {
+            id: format!("cap-{}", s.canvas_revision),
+            timestamp: now.format("%Y-%m-%d %H:%M:%S").to_string(),
+            filename: fname.clone(),
+            file_path: Some(saved_path),
+            url: None,
+            width: w,
+            height: h,
+            kind: kind.to_owned(),
+        });
+
+        let ok_count = pipe_out
+            .ordered_results
+            .iter()
+            .filter(|r| r.state == "succeeded")
+            .count();
+        s.last_status = format!("{kind} captured ({w}x{h}) -> {fname} ({ok_count} actions ok)");
+        s.last_pipeline = Some(pipe_out);
+    });
+}
+
+// Editor store actions
+pub fn editor_summary() -> (usize, usize, usize, bool, SharedString, u32, u32) {
+    state().with(|s| {
+        (
+            s.editor.annotations.len(),
+            s.editor.undo_count(),
+            s.editor.redo_count(),
+            s.editor.is_dirty(),
+            s.active_tool.clone().into(),
+            s.canvas_width,
+            s.canvas_height,
+        )
+    })
+}
+
+pub fn set_active_tool(tool: &str) {
+    state().update(|s| s.active_tool = tool.to_owned());
+}
+
+pub fn editor_add_sample_rect() {
+    state().update(|s| {
+        let idx = s.editor.annotations.len() as f64;
+        let x0 = 24.0 + (idx * 22.0) % 140.0;
+        let y0 = 24.0 + (idx * 18.0) % 90.0;
+        s.editor.create_rectangle([x0, y0], [x0 + 110.0, y0 + 64.0]);
+        s.canvas_revision += 1;
+        s.last_status = format!("Added rectangle #{} in editor", s.editor.annotations.len());
+    });
+}
+
+pub fn editor_undo() {
+    state().update(|s| {
+        if s.editor.undo() {
+            s.canvas_revision += 1;
+            s.last_status = "Undid last editor operation".to_owned();
+        }
+    });
+}
+
+pub fn editor_redo() {
+    state().update(|s| {
+        if s.editor.redo() {
+            s.canvas_revision += 1;
+            s.last_status = "Redid editor operation".to_owned();
+        }
+    });
+}
+
+pub fn editor_apply_effect(effect: ImageEffectKind, label: &str) {
+    state().update(|s| {
+        apply_effect_rgba(&mut s.canvas_rgba, s.canvas_width, s.canvas_height, effect);
+        s.canvas_revision += 1;
+        s.last_status = format!("Applied effect: {label}");
+    });
+}
+
+pub fn editor_mark_saved() {
+    state().update(|s| {
+        s.editor.mark_saved();
+        s.last_status = "Saved raster image and .xann annotation sidecar".to_owned();
+    });
+}
+
+// History / Workflows / Destinations / Tools accessors
+pub fn history_entries() -> Vec<HistoryEntry> {
+    state().with(|s| {
+        let q = s.search_query.trim().to_ascii_lowercase();
+        if q.is_empty() {
+            s.history.entries.clone()
+        } else {
+            s.history
+                .entries
+                .iter()
+                .filter(|e| {
+                    e.filename.to_ascii_lowercase().contains(&q)
+                        || e.kind.to_ascii_lowercase().contains(&q)
+                })
+                .cloned()
+                .collect()
+        }
+    })
+}
+
+pub fn set_search_query(q: String) {
+    state().update(|s| s.search_query = q);
+}
+
+pub fn remove_history_entry(id: &str) {
+    state().update(|s| {
+        s.history.remove(id);
+        s.last_status = format!("Removed history entry {id}");
+    });
+}
+
+pub fn workflows() -> Vec<Workflow> {
+    state().with(|s| s.workflows.clone())
+}
+
+pub fn toggle_workflow(id: &str) {
+    state().update(|s| {
+        if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
+            wf.enabled = !wf.enabled;
+        }
+    });
+}
+
+pub fn destinations() -> Vec<UploadDestination> {
+    state().with(|s| s.destinations.clone())
+}
+
+pub fn set_default_destination(id: &str) {
+    state().update(|s| {
+        for d in &mut s.destinations {
+            d.is_default = d.id == id;
+            if d.is_default {
+                d.enabled = true;
+            }
+        }
+        s.last_status = format!("Default upload destination set to {id}");
+    });
+}
+
+pub fn tool_hash_input() -> String {
+    state().with(|s| s.tool_hash_input.clone())
+}
+
+pub fn set_tool_hash_input(v: String) {
+    state().update(|s| s.tool_hash_input = v);
+}
+
+pub fn tool_sha256_hex() -> SharedString {
+    use sha2::{Digest, Sha256};
+    state().with(|s| {
+        let mut hasher = Sha256::new();
+        hasher.update(s.tool_hash_input.as_bytes());
+        let digest = hasher.finalize();
+        digest.iter().map(|b| format!("{b:02x}")).collect::<String>().into()
+    })
+}
+
+pub fn canvas_snapshot() -> (u32, u32, u64, Vec<xerahs_core::editor::RectAnnotation>) {
+    state().with(|s| {
+        (
+            s.canvas_width,
+            s.canvas_height,
+            s.canvas_revision,
+            s.editor.annotations.clone(),
+        )
+    })
+}

@@ -1,0 +1,11 @@
+[package]
+name = "xerahs-conformance-adapter"
+description = "Thin conformance adapter executable speaking the xerahs_conformance.py JSON protocol."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xerahs-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

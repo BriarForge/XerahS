@@ -46,3 +46,7 @@ node_modules/
 **/graphify-out/manifest.json
 **/graphify-out/backups/
 **/graphify-out/????-??-??/
+
+# NSH / Rust build artifacts
+.nsh/
+target/

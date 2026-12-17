@@ -1,0 +1,9 @@
+{
+  "name": "XerahS",
+  "id": "com.xerahs.app",
+  "version": "0.5.0",
+  "appearance": "system",
+  "theme": "theme.json",
+  "rust": "crates/xerahs-app",
+  "root": "App"
+}

@@ -1,0 +1,11 @@
+[package]
+name = "xerahs-platform"
+description = "OS-native system integrations (capture, clipboard, tray, hotkeys, reveal) behind Rust traits."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+image.workspace = true

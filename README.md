@@ -1,85 +1,46 @@
-# XerahS (native)
+# XerahS (Native Shell / NSH)
 
-Greenfield, contract-first native XerahS for Windows, macOS, and Linux desktops and Android and iOS mobile devices.
+Contract-first native XerahS for Linux, macOS, Windows, Android, and iOS — built from a single **Pure Rust Native Shell (NSH)** workspace against the English Product Contract in `product-contract/`.
 
-This repository is **not a fork** of [ShareX/XerahS](https://github.com/ShareX/XerahS). It does not inherit that tree's history, Avalonia UI, or project layout. ShareX/XerahS remains the production Avalonia application and a behavioral reference. This repository implements the same product from a versioned Product Contract, natively on each operating system.
+This repository is **not a fork** of [ShareX/XerahS](https://github.com/ShareX/XerahS). It implements the versioned Product Contract (`product-contract/`) natively on every OS via [Native Shell (NSH)](https://github.com/ShareX/nsh) (pinned at `6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf`, `0.10.0+kovaforge.1` under the `grow-together` protocol):
 
-| Layer | Lives here |
+| Target | Native Backend (via NSH) |
 |---|---|
-| Product truth | `product-contract/` |
-| Platform truth | `platforms/windows`, `platforms/macos`, `platforms/linux`, `platforms/android`, `platforms/ios` |
-| Conformance truth | `conformance/` |
+| Linux | GTK 4 + Pango + Wayland `zwlr_layer_shell_v1` (`layer-shell`) |
+| macOS | AppKit + Core Animation + CoreText |
+| Windows | Win32 + Direct2D + DirectWrite |
+| iOS / iPadOS | UIKit + CoreText |
+| Android | Android Views + StaticLayout |
 
-Application identity: `com.xerahs.app` / "XerahS". The native application replaces Avalonia XerahS after full-parity acceptance, with explicit settings migration and recovery safeguards.
+Application identity: `com.xerahs.app` / "XerahS". License: GNU GPL v3.
 
-## Progress
-
-Recorded implementation coverage as of 2026-11-12, from the
-[platform progress reports](platforms/PROGRESS.md):
-
-| OS | Implementation coverage | Current status |
-|---|---:|---|
-| [Linux](platforms/linux/PROGRESS.md) | **53.4%** — 173 / 324 desktop requirements | Native Qt application in development; 131 requirements partial and 20 not started; explicit blockers are recorded in the Linux audit. |
-| [Windows](platforms/windows/PROGRESS.md) | **0.0%** — 0 / 324 desktop requirements | Native application not started; requirement implementation unassessed. |
-| [macOS](platforms/macos/PROGRESS.md) | **0.0%** — 0 / 324 desktop requirements | Native application not started; requirement implementation unassessed. |
-| [Android](platforms/android/README.md) | Not yet assessed | Native application not started; mobile scope tracked separately. |
-| [iOS / iPadOS](platforms/ios/README.md) | Not yet assessed | Native application not started; mobile scope tracked separately; distribution licensing review required. |
-
-Coverage counts only requirements explicitly marked implemented. Partial and
-unassessed requirements receive no credit. These unweighted percentages measure
-recorded contract coverage, **not production readiness or remaining effort**.
-Release still requires supported-target qualification, conformance, parity, and
-human security, privacy and accessibility reviews. Mobile requirements are
-outside the desktop denominator; see [MOBILE-PLATFORM-001](product-contract/capabilities/MOBILE-PLATFORM-001/SPEC.md).
-
-The Product Contract is version 0.4.0 with lifecycle `draft`. Its
-[backlog status](product-contract/backlog/STATUS.md) tracks contract work;
-platform reports track native implementation. See
-[native implementation readiness](product-contract/READINESS.md) for sequencing
-and acceptance gates. Update this snapshot when regenerating platform progress.
-
-Linux work is orchestrated across several coding agents; the launchers, the
-integration gate (rebuild and full test suite before every push) and the shared
-implementer brief are in [tools/agent-orchestration](tools/agent-orchestration/README.md).
-Open Linux work and the decisions waiting for the product owner are tracked in the
-[production backlog](platforms/linux/linux-qt/PRODUCTION-BACKLOG.md).
-
-## Architecture
-
-Start at [BXIP001](docs/proposals/BXIP001-contract-first-agent-native-platform-architecture/README.md). ShareX Team tracks the same proposal as XIP0086.
-
-Pilot-binding defaults (see BXIP001 decisions):
-
-- Windows: WinUI 3 + Win32/WinRT, C#, Windows 11 23H2+
-- macOS: SwiftUI + AppKit, Swift, macOS 14+
-- Linux: Qt 6, C++17, Wayland first (reference edition); distro-native editions such as Omarchy, Ubuntu, and Fedora under D-LIN-002
-- Android: Kotlin + Jetpack Compose, Android 10+ (D-AND-001)
-- iOS and iPadOS: Swift + SwiftUI, iOS 17+ (D-IOS-001); scope in `MOBILE-PLATFORM-001`
-- No shared product runtime binary in the pilot
-- No in-process .NET plugins
-
-## Layout
+## Architecture ([BXIP002](docs/proposals/BXIP002-nsh-unified-native-architecture.md))
 
 ```text
-product-contract/   Product Contract (what XerahS does)
-platforms/          Native applications (how each OS does it)
-conformance/        Shared scenarios, vectors, and evidence
-tools/              Contract linter and governance tooling
-docs/proposals/     BXIP001 and later proposals
+Cargo.toml                           # Workspace root + ShareX/nsh exact commit pin
+nsh.json                             # NSH app manifest ("rust": "crates/xerahs-app", "root": "App")
+theme.json                           # Semantic shadcn cssVars theme tokens (light & dark)
+DESIGN.md                            # XerahS NSH design system & motion inventory
+product-contract/                    # English Product Contract (source of product truth)
+conformance/                         # Shared conformance runner & JSON reports
+crates/
+  xerahs-core/                       # Pure Rust domain engine (zero UI/OS deps)
+  xerahs-platform/                   # OS capture, clipboard, and shell traits + Linux/headless impls
+  xerahs-app/                        # NSH Rust GUI app (ui/, pages/, shell, nav, store, Headless tests)
+  xerahs-conformance-adapter/        # Thin CLI adapter linking xerahs-core directly
 ```
 
-## License
-
-GNU GPL v3. See [LICENSE](LICENSE). Copyright ShareX Team.
-
-## Verification
-
-Governance and contract checks use only the Python standard library:
+## Build, Run & Verify
 
 ```sh
-python tools/contract-linter/lint.py
-python -m unittest discover tools/contract-linter/tests -v
-python tools/contract-backlog/tracker.py --check
-python -m unittest discover tools/contract-backlog/tests -v
-python tools/contract-linter/lint.py --changed-since origin/main   # effective instructions
+# Run all unit tests, NSH Headless UI tests, and the grow-together fork-pin test
+XERAHS_HEADLESS=1 cargo test --workspace
+
+# Run the native desktop app (GTK 4 on Linux, AppKit on macOS, Win32 on Windows)
+cargo run -p xerahs-app
+
+# Run the full English Product Contract conformance suite (all 9 vector capabilities)
+cargo build -p xerahs-conformance-adapter
+ADAPTER=$(cargo metadata --format-version 1 --no-deps | python3 -c "import sys,json; print(json.load(sys.stdin)['target_directory'])")/debug/xerahs-conformance-adapter
+python3 conformance/runner/xerahs_conformance.py --adapter "$ADAPTER" --platform linux --edition nsh --report conformance/reports/nsh-conformance.json
 ```
