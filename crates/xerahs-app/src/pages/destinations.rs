@@ -16,6 +16,33 @@ pub fn destinations_page() -> impl IntoElement {
             ))
             .child(
                 ui::card()
+                    .child(ui::section_title("Import ShareX Custom Uploader (.sxcu)"))
+                    .child(
+                        text("Paste a ShareX .sxcu JSON definition (HTTP/HTTPS endpoints only).")
+                            .text_size(px(12.0))
+                            .text_color(move || theme().muted_foreground),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(view().flex_1().child(ui::text_field(
+                                "sxcu-import-input",
+                                r#"{"Name":"ImgFish","RequestURL":"https://img.fish/api/upload","URL":"$json:data.url$"}"#,
+                                store::sxcu_draft,
+                                |v| store::set_sxcu_draft(v.to_owned()),
+                            )))
+                            .child(ui::primary_btn_id(
+                                "sxcu-import-btn",
+                                "Import .sxcu",
+                                None,
+                                store::import_sxcu_draft,
+                            )),
+                    ),
+            )
+            .child(
+                ui::card()
                     .child(ui::section_title("Configured Destinations"))
                     .child(view().gap_2().child(each(
                         store::destinations,

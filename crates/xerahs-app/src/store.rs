@@ -298,6 +298,7 @@ pub struct AppStoreState {
     pub status_override: Option<String>,
     pub search_query: String,
     pub tool_hash_input: String,
+    pub sxcu_draft: String,
 }
 
 impl Default for AppStoreState {
@@ -337,6 +338,7 @@ impl Default for AppStoreState {
             status_override: None,
             search_query: String::new(),
             tool_hash_input: "XerahS".to_owned(),
+            sxcu_draft: String::new(),
         }
     }
 }
@@ -1176,6 +1178,98 @@ pub fn set_default_destination(id: &str) {
         }
         s.status_override = Some(format!("Default upload destination set to {id}"));
     });
+}
+
+pub fn sxcu_draft() -> String {
+    state().with(|s| s.sxcu_draft.clone())
+}
+
+pub fn set_sxcu_draft(raw: String) {
+    state().update(|s| s.sxcu_draft = raw);
+}
+
+pub fn import_sxcu_draft() {
+    let raw = state().with_untracked(|s| s.sxcu_draft.clone());
+    match xerahs_core::uploads::parse_sxcu(&raw) {
+        Ok(cfg) => {
+            state().update(|s| {
+                let slug = cfg
+                    .name
+                    .to_ascii_lowercase()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect::<String>();
+                let id = format!("sxcu-{slug}");
+                s.destinations.retain(|d| d.id != id);
+                s.destinations.push(UploadDestination {
+                    id: id.clone(),
+                    name: cfg.name.clone(),
+                    kind: "sxcu".to_owned(),
+                    endpoint: cfg.request_url.clone(),
+                    enabled: true,
+                    is_default: false,
+                    sxcu: Some(cfg.clone()),
+                });
+                s.sxcu_draft.clear();
+                s.status_override = Some(format!("Imported .sxcu uploader '{}'", cfg.name));
+            });
+        }
+        Err(err) => {
+            state().update(|s| {
+                s.status_override = Some(err);
+            });
+        }
+    }
+}
+
+pub fn history_copy_target(id: &str) {
+    let target = state().with_untracked(|s| {
+        s.history.entries.iter().find(|e| e.id == id).and_then(|e| {
+            e.url
+                .clone()
+                .or_else(|| e.file_path.clone())
+                .or_else(|| Some(e.filename.clone()))
+        })
+    });
+    if let Some(text) = target {
+        let _ = xerahs_platform::default_clipboard_backend().set_text(&text);
+        state().update(|s| {
+            s.status_override = Some(format!("Copied to clipboard: {text}"));
+        });
+    }
+}
+
+pub fn history_reveal(id: &str) {
+    let path = state().with_untracked(|s| {
+        s.history
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .and_then(|e| e.file_path.clone())
+    });
+    if let Some(p) = path {
+        let expanded = expand_tilde(&p);
+        let _ = xerahs_platform::default_shell_backend().reveal_in_file_manager(&expanded);
+        state().update(|s| {
+            s.status_override = Some(format!("Revealed {}", expanded.display()));
+        });
+    }
+}
+
+pub fn history_open_in_editor(id: &str) {
+    let filename = state().with_untracked(|s| {
+        s.history
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.filename.clone())
+    });
+    if let Some(name) = filename {
+        state().update(|s| {
+            s.status_override = Some(format!("Opened {name} in Image Editor"));
+        });
+        nav::go(Route::Editor);
+    }
 }
 
 pub fn tool_hash_input() -> String {

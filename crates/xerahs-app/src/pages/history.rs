@@ -81,12 +81,17 @@ pub fn history_page() -> impl IntoElement {
                             |item| item.id.clone(),
                             |item, _| {
                                 let entry = item.get_untracked();
-                                let id = entry.id.clone();
+                                let id_copy = entry.id.clone();
+                                let id_reveal = entry.id.clone();
+                                let id_edit = entry.id.clone();
+                                let id_del = entry.id.clone();
                                 let del_id = format!("delete-{}", entry.id);
                                 view()
                                     .flex_row()
+                                    .flex_wrap()
                                     .items_center()
                                     .justify_between()
+                                    .gap_2()
                                     .p_3()
                                     .rounded(px(6.0))
                                     .bg(move || theme().background)
@@ -110,14 +115,38 @@ pub fn history_page() -> impl IntoElement {
                                                 .text_color(move || theme().muted_foreground),
                                             ),
                                     )
-                                    .child(ui::danger_btn(
-                                        del_id,
-                                        "Delete",
-                                        format!("Delete {}", entry.filename),
-                                        move || {
-                                            store::remove_history_entry(&id);
-                                        },
-                                    ))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(ui::secondary_btn_reactive(
+                                                format!("copy-{}", entry.id),
+                                                format!("Copy path for {}", entry.filename),
+                                                || "Copy".into(),
+                                                move || store::history_copy_target(&id_copy),
+                                            ))
+                                            .child(ui::secondary_btn_reactive(
+                                                format!("reveal-{}", entry.id),
+                                                format!("Reveal {}", entry.filename),
+                                                || "Reveal".into(),
+                                                move || store::history_reveal(&id_reveal),
+                                            ))
+                                            .child(ui::secondary_btn_reactive(
+                                                format!("edit-{}", entry.id),
+                                                format!("Edit {}", entry.filename),
+                                                || "Edit".into(),
+                                                move || store::history_open_in_editor(&id_edit),
+                                            ))
+                                            .child(ui::danger_btn(
+                                                del_id,
+                                                "Delete",
+                                                format!("Delete {}", entry.filename),
+                                                move || {
+                                                    store::remove_history_entry(&id_del);
+                                                },
+                                            )),
+                                    )
                             },
                         )),
                     ),
