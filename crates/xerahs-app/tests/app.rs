@@ -204,9 +204,14 @@ fn multi_instance_destinations_and_file_routing_flow() {
     app.wait_for("Extension .md → img.fish  (https://img.fish/up)")
         .unwrap();
 
-    // About page: two-column layout, runtime versions, links, and Copy System Info
+    // About page: two-column layout, A/B updater + Restart effect, links, and Copy System Info
     app.press("id:nav-about").unwrap();
+    app.wait_for("Updates (A/B Slots)").unwrap();
     app.wait_for("Dependencies & Runtime").unwrap();
+    app.press("id:about-preview-restart-fx").unwrap();
+    app.wait_for("Restart").unwrap();
+    app.press("id:sidebar-update-action").unwrap();
+    app.wait_for("A/B slot switch preview complete (now on Slot B)").unwrap();
     app.wait_for("Copy System Info").unwrap();
     app.press("id:about-copy-sysinfo").unwrap();
     app.wait_for("Copied!").unwrap();

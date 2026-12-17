@@ -17,6 +17,7 @@ use xerahs_core::{
         AnnotationTool, AppCommand, CaptureEvent, CaptureKind, CaptureLifecycle,
         CaptureSettingKey, EditorSaveState, PatternValidation, SettingsTab, UndoBannerState,
     },
+    updater::{SlotState, SlotStore, UpdatePhase, is_newer_version, parse_github_release},
     uploads::{ExtensionRoute, FileCategory, HistoryEntry, HistoryStore, RoutingTable, UploadDestination},
     workflows::Workflow,
 };
@@ -696,6 +697,9 @@ pub struct AppStoreState {
     pub recording_output_path: Option<String>,
     pub pin_window_open: bool,
     pub ocr_result: String,
+    pub update_phase: UpdatePhase,
+    pub slot_state: SlotState,
+    pub update_is_preview: bool,
 }
 
 impl Default for AppStoreState {
@@ -741,6 +745,9 @@ impl Default for AppStoreState {
             recording_output_path: None,
             pin_window_open: false,
             ocr_result: String::new(),
+            update_phase: UpdatePhase::Idle,
+            slot_state: load_and_confirm_ab_slots(),
+            update_is_preview: false,
         }
     }
 }
@@ -3285,4 +3292,344 @@ pub fn tool_url_encoded() -> SharedString {
         }
         out.into()
     })
+}
+
+// ---------------------------------------------------------------------------
+// A/B Slot Self-Updater (ShareX-Rust slots) + OpenBot Radial Beam UI Effect
+// ---------------------------------------------------------------------------
+
+static PENDING_UPDATE_EVENTS: std::sync::Mutex<Vec<UpdatePhase>> = std::sync::Mutex::new(Vec::new());
+
+fn slot_store() -> Option<SlotStore> {
+    Some(SlotStore::new(config_dir()?.join("slots")))
+}
+
+fn load_and_confirm_ab_slots() -> SlotState {
+    let Some(store) = slot_store() else {
+        return SlotState {
+            active_version: env!("CARGO_PKG_VERSION").to_owned(),
+            ..SlotState::default()
+        };
+    };
+    let mut st = store
+        .confirm_pending_boot(env!("CARGO_PKG_VERSION"))
+        .unwrap_or_else(|_| store.load());
+    if st.active_version == "0.0.0" {
+        st.active_version = env!("CARGO_PKG_VERSION").to_owned();
+    }
+    st
+}
+
+pub fn update_phase() -> UpdatePhase {
+    state().with(|s| s.update_phase.clone())
+}
+
+pub fn update_island_visible() -> bool {
+    state().with(|s| s.update_phase.is_island_visible())
+}
+
+pub fn active_slot_summary() -> SharedString {
+    state().with(|s| {
+        let active = format!("{} · v{}", s.slot_state.active.label(), s.slot_state.active_version);
+        if let Some(ref pending) = s.slot_state.pending {
+            format!("{active}  (staged {} v{} in {})", pending.exe_name, pending.version, pending.slot.label()).into()
+        } else {
+            active.into()
+        }
+    })
+}
+
+pub fn update_status_summary() -> SharedString {
+    state().with(|s| match &s.update_phase {
+        UpdatePhase::Idle => "Ready to check BriarForge/XerahS releases".into(),
+        UpdatePhase::Checking => "Checking GitHub Releases…".into(),
+        UpdatePhase::UpToDate => format!("Up to date (v{})", env!("CARGO_PKG_VERSION")).into(),
+        UpdatePhase::Available { version, .. } => format!("Update v{version} available").into(),
+        UpdatePhase::Downloading { version, progress } => {
+            format!("Downloading v{version} ({progress}%)…").into()
+        }
+        UpdatePhase::Ready { version, slot, .. } => {
+            format!("v{version} staged in {} — Ready to restart", slot.label()).into()
+        }
+        UpdatePhase::Restarting { version } => format!("Restarting into v{version}…").into(),
+        UpdatePhase::Error(err) => format!("Update failed: {err}").into(),
+    })
+}
+
+pub fn drain_pending_updates() {
+    let items: Vec<UpdatePhase> = {
+        let Ok(mut q) = PENDING_UPDATE_EVENTS.lock() else {
+            return;
+        };
+        if q.is_empty() {
+            return;
+        }
+        q.drain(..).collect()
+    };
+    state().update(|s| {
+        for next in items {
+            if let UpdatePhase::Ready { ref version, slot, .. } = next {
+                s.status_override = Some(format!(
+                    "Update v{version} staged in {} — click Restart in sidebar",
+                    slot.label()
+                ));
+                if let Some(st) = slot_store() {
+                    s.slot_state = st.load();
+                }
+            } else if let UpdatePhase::UpToDate = next {
+                s.status_override = Some(format!(
+                    "XerahS v{} is already up to date",
+                    env!("CARGO_PKG_VERSION")
+                ));
+            } else if let UpdatePhase::Available { ref version, .. } = next {
+                s.status_override = Some(format!(
+                    "Update v{version} available — click Download in sidebar"
+                ));
+            }
+            s.update_phase = next;
+        }
+    });
+}
+
+/// Checks `BriarForge/XerahS` GitHub Releases in a background thread.
+pub fn check_for_updates() {
+    state().update(|s| {
+        s.update_is_preview = false;
+        s.update_phase = UpdatePhase::Checking;
+        s.status_override = Some("Checking GitHub Releases for updates…".to_owned());
+    });
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        state().update(|s| s.update_phase = UpdatePhase::UpToDate);
+        return;
+    }
+    let current = env!("CARGO_PKG_VERSION").to_owned();
+    let failed_versions = state().with_untracked(|s| s.slot_state.failed_versions.clone());
+    std::thread::spawn(move || {
+        let out = std::process::Command::new("curl")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "12",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "-H",
+                "User-Agent: XerahS-Updater",
+                "https://api.github.com/repos/BriarForge/XerahS/releases/latest",
+            ])
+            .output();
+        let next = match out {
+            Ok(o) if o.status.success() => {
+                let raw = String::from_utf8_lossy(&o.stdout);
+                match parse_github_release(&raw, std::env::consts::OS, std::env::consts::ARCH) {
+                    Ok(rel) => {
+                        if failed_versions.iter().any(|v| v == &rel.version) {
+                            UpdatePhase::UpToDate
+                        } else if is_newer_version(&rel.version, &current) {
+                            UpdatePhase::Available {
+                                version: rel.version,
+                                download_url: rel.download_url,
+                                asset_name: rel.asset_name,
+                            }
+                        } else {
+                            UpdatePhase::UpToDate
+                        }
+                    }
+                    Err(e) => UpdatePhase::Error(e),
+                }
+            }
+            Ok(o) => UpdatePhase::Error(format!(
+                "GitHub Releases HTTP error: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            )),
+            Err(e) => UpdatePhase::Error(format!("Failed to run curl: {e}")),
+        };
+        if let Ok(mut q) = PENDING_UPDATE_EVENTS.lock() {
+            q.push(next);
+        }
+    });
+}
+
+/// Stages an A/B preview update into the Sidebar Update Island so the user can test
+/// the OpenBot Restart radial beam effect & A/B slot transition at any time.
+pub fn stage_preview_update() {
+    let target_slot = state().with_untracked(|s| s.slot_state.active.other());
+    let cur_exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("XerahS"));
+    let next_ver = format!("{}-preview", env!("CARGO_PKG_VERSION"));
+    state().update(|s| {
+        s.update_is_preview = true;
+        s.update_phase = UpdatePhase::Ready {
+            version: next_ver.clone(),
+            slot: target_slot,
+            exe_path: cur_exe,
+        };
+        s.status_override = Some(format!(
+            "Staged preview v{next_ver} in {} — press Restart in the sidebar to see the beam effect",
+            target_slot.label()
+        ));
+    });
+}
+
+/// Runs the primary action of the Sidebar Update Island (`Download` → inward beam,
+/// `Restart` → 1400 ms outward beam + 600 ms hold + A/B slot relaunch).
+pub fn run_update_island_action() {
+    let (phase, is_preview) =
+        state().with_untracked(|s| (s.update_phase.clone(), s.update_is_preview));
+    match phase {
+        UpdatePhase::Available {
+            version,
+            download_url,
+            asset_name,
+        } => {
+            // Inward OpenBot beam on Download start
+            crate::update_fx::start_beam(false, format!("Downloading v{version}…"), || {});
+            state().update(|s| {
+                s.update_phase = UpdatePhase::Downloading {
+                    version: version.clone(),
+                    progress: 15,
+                };
+            });
+            std::thread::spawn(move || {
+                let tmp_archive = std::env::temp_dir().join(&asset_name);
+                let dl = std::process::Command::new("curl")
+                    .args(["-fsSL", "--max-time", "120", "-o"])
+                    .arg(&tmp_archive)
+                    .arg(&download_url)
+                    .status();
+                let next = match dl {
+                    Ok(st) if st.success() => {
+                        if let Ok(mut q) = PENDING_UPDATE_EVENTS.lock() {
+                            q.push(UpdatePhase::Downloading {
+                                version: version.clone(),
+                                progress: 80,
+                            });
+                        }
+                        match extract_and_stage_ab(&tmp_archive, &version) {
+                            Ok((slot, exe_path)) => UpdatePhase::Ready {
+                                version,
+                                slot,
+                                exe_path,
+                            },
+                            Err(e) => UpdatePhase::Error(e),
+                        }
+                    }
+                    _ => UpdatePhase::Error("Failed to download release archive".to_owned()),
+                };
+                let _ = std::fs::remove_file(&tmp_archive);
+                if let Ok(mut q) = PENDING_UPDATE_EVENTS.lock() {
+                    q.push(next);
+                }
+            });
+        }
+        UpdatePhase::Ready {
+            version,
+            slot,
+            exe_path,
+        } => {
+            state().update(|s| {
+                s.update_phase = UpdatePhase::Restarting {
+                    version: version.clone(),
+                };
+                s.status_override = Some(format!(
+                    "Restarting into {} (v{version})…",
+                    slot.label()
+                ));
+            });
+            let banner_label = format!("Restarting into {} · v{version}…", slot.label());
+            crate::update_fx::start_beam(true, banner_label, move || {
+                if is_preview || std::env::var_os("XERAHS_HEADLESS").is_some() {
+                    state().update(|s| {
+                        s.slot_state.active = slot;
+                        s.update_phase = UpdatePhase::UpToDate;
+                        s.update_is_preview = false;
+                        s.status_override = Some(format!(
+                            "A/B slot switch preview complete (now on {})",
+                            slot.label()
+                        ));
+                    });
+                    return;
+                }
+                if let Some(st) = slot_store() {
+                    let _ = st.record_pending_attempt_or_rollback();
+                }
+                if std::process::Command::new(&exe_path).spawn().is_ok() {
+                    std::process::exit(0);
+                } else {
+                    state().update(|s| {
+                        s.update_phase =
+                            UpdatePhase::Error(format!("Could not launch {}", exe_path.display()));
+                    });
+                }
+            });
+        }
+        UpdatePhase::Error(_) => check_for_updates(),
+        _ => {}
+    }
+}
+
+fn extract_and_stage_ab(archive_path: &PathBuf, version: &str) -> Result<(xerahs_core::updater::Slot, PathBuf), String> {
+    let store = slot_store().ok_or_else(|| "No writable config directory for A/B slots".to_owned())?;
+    let unpack_dir = std::env::temp_dir().join(format!("xerahs-unpack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&unpack_dir);
+    std::fs::create_dir_all(&unpack_dir).map_err(|e| e.to_string())?;
+
+    let is_zip = archive_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    let ok = if is_zip {
+        std::process::Command::new("unzip")
+            .args(["-oq"])
+            .arg(archive_path)
+            .arg("-d")
+            .arg(&unpack_dir)
+            .status()
+            .is_ok_and(|s| s.success())
+    } else {
+        std::process::Command::new("tar")
+            .args(["-xzf"])
+            .arg(archive_path)
+            .arg("-C")
+            .arg(&unpack_dir)
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    if !ok {
+        let _ = std::fs::remove_dir_all(&unpack_dir);
+        return Err("Failed to extract release archive".to_owned());
+    }
+
+    let exe_candidates = if cfg!(target_os = "windows") {
+        ["xerahs-app.exe", "XerahS.exe"]
+    } else {
+        ["xerahs-app", "XerahS"]
+    };
+    let found = find_file_recursive(&unpack_dir, &exe_candidates)
+        .ok_or_else(|| "Extracted archive did not contain XerahS executable".to_owned())?;
+    let bytes = std::fs::read(&found).map_err(|e| e.to_string())?;
+    let exe_name = if cfg!(target_os = "windows") {
+        "XerahS.exe"
+    } else {
+        "XerahS"
+    };
+    let pending = store.stage_binary_into_inactive_slot(version, exe_name, &bytes, None)?;
+    let exe_path = store.slot_dir(pending.slot).join(&pending.exe_name);
+    let _ = std::fs::remove_dir_all(&unpack_dir);
+    Ok((pending.slot, exe_path))
+}
+
+fn find_file_recursive(dir: &std::path::Path, names: &[&str]) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(hit) = find_file_recursive(&path, names) {
+                return Some(hit);
+            }
+        } else if let Some(fname) = path.file_name().and_then(|s| s.to_str()) {
+            if names.iter().any(|&n| n.eq_ignore_ascii_case(fname)) {
+                return Some(path);
+            }
+        }
+    }
+    None
 }

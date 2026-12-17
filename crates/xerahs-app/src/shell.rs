@@ -2,27 +2,34 @@
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use xerahs_core::state::AppCommand;
+use xerahs_core::{state::AppCommand, updater::UpdatePhase};
 
 use crate::{
     nav::{self, Route},
-    pages, store, ui,
+    pages, store, ui, update_fx,
 };
 
 /// Main XerahS application shell.
 pub fn shell() -> impl IntoElement {
     view()
         .flex_1()
-        .flex_row()
+        .relative()
         .bg(move || theme().background)
-        .child(sidebar())
         .child(
             view()
                 .flex_1()
+                .flex_row()
                 .bg(move || theme().background)
-                .child(active_page())
-                .child(status_bar()),
+                .child(sidebar())
+                .child(
+                    view()
+                        .flex_1()
+                        .bg(move || theme().background)
+                        .child(active_page())
+                        .child(status_bar()),
+                ),
         )
+        .child(update_fx::update_beam_overlay())
 }
 
 fn sidebar() -> impl IntoElement {
@@ -96,6 +103,71 @@ fn sidebar() -> impl IntoElement {
                     )
                 })),
         )
+        .child(sidebar_update_island())
+}
+
+/// OpenBot-inspired Sidebar Update Island pinned to the bottom of the LHS sidebar.
+fn sidebar_update_island() -> impl IntoElement {
+    when(store::update_island_visible, || {
+        view()
+            .test_id("sidebar-update-island")
+            .p_2p5()
+            .gap_2()
+            .rounded(px(8.0))
+            .bg(move || theme().card)
+            .border_1()
+            .border_color(move || theme().primary.opacity(0.45))
+            .child(
+                text(move || match store::update_phase() {
+                    UpdatePhase::Available { version, .. } => {
+                        SharedString::from(format!("Update v{version} available"))
+                    }
+                    UpdatePhase::Downloading { version, progress } => {
+                        SharedString::from(format!("Downloading v{version} ({progress}%)"))
+                    }
+                    UpdatePhase::Ready { version, slot, .. } => {
+                        SharedString::from(format!("v{version} ready ({})", slot.label()))
+                    }
+                    UpdatePhase::Restarting { version } => {
+                        SharedString::from(format!("Restarting v{version}…"))
+                    }
+                    UpdatePhase::Error(_) => SharedString::from("Update failed"),
+                    _ => SharedString::from(""),
+                })
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(move || theme().foreground),
+            )
+            .child(
+                nsh_base::button()
+                    .test_id("sidebar-update-action")
+                    .accessibility_label("Run update action")
+                    .h(px(28.0))
+                    .px_3()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.0))
+                    .bg(move || theme().primary)
+                    .hover(|s| s.bg(move || theme().primary.opacity(0.9)))
+                    .active(|s| s.bg(move || theme().primary.opacity(0.8)))
+                    .on_press(store::run_update_island_action)
+                    .child(
+                        text(move || match store::update_phase() {
+                            UpdatePhase::Available { .. } => SharedString::from("Download"),
+                            UpdatePhase::Downloading { progress, .. } => {
+                                SharedString::from(format!("{progress}%"))
+                            }
+                            UpdatePhase::Ready { .. } => SharedString::from("Restart"),
+                            UpdatePhase::Restarting { .. } => SharedString::from("Restarting…"),
+                            UpdatePhase::Error(_) => SharedString::from("Retry"),
+                            _ => SharedString::from("Update"),
+                        })
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || theme().primary_foreground),
+                    ),
+            )
+    })
 }
 
 fn active_page() -> impl IntoElement {

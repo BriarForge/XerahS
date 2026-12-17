@@ -5,6 +5,7 @@ mod pages;
 mod shell;
 mod store;
 mod ui;
+mod update_fx;
 
 use nsh_base::theme;
 use nsh_core::{
@@ -51,10 +52,11 @@ pub fn App() -> impl IntoElement {
     }
     set_tray(tray_builder);
 
-    // Drain completed background upload results on the root UI scope.
+    // Drain completed background upload & updater results on the root UI scope.
     if std::env::var_os("XERAHS_HEADLESS").is_none() {
         set_interval(std::time::Duration::from_millis(100), || {
             store::drain_pending_uploads();
+            store::drain_pending_updates();
         });
     }
 

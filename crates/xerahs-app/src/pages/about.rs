@@ -375,6 +375,69 @@ pub fn about_page() -> impl IntoElement {
                     .gap_4()
                     .child(
                         ui::card()
+                            .child(ui::section_title("Updates (A/B Slots)"))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        text("Active Slot")
+                                            .w(px(145.0))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(move || theme().muted_foreground),
+                                    )
+                                    .child(
+                                        text(store::active_slot_summary)
+                                            .test_id("about-active-slot")
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(move || theme().foreground),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        text("Status")
+                                            .w(px(145.0))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(move || theme().muted_foreground),
+                                    )
+                                    .child(
+                                        text(store::update_status_summary)
+                                            .test_id("about-update-status")
+                                            .text_xs()
+                                            .text_color(move || theme().muted_foreground),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .pt_1()
+                                    .child(ui::primary_btn_id(
+                                        "about-check-updates",
+                                        "Check for Updates",
+                                        None,
+                                        store::check_for_updates,
+                                    ))
+                                    .child(ui::secondary_btn_id(
+                                        "about-preview-restart-fx",
+                                        "Stage & Preview Restart Effect",
+                                        None,
+                                        store::stage_preview_update,
+                                    )),
+                            ),
+                    )
+                    .child(
+                        ui::card()
                             .child(ui::section_title("Dependencies & Runtime"))
                             .child(dep_row(
                                 "Native Shell (NSH)",
