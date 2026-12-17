@@ -53,6 +53,36 @@ pub fn tools_page() -> impl IntoElement {
                             .test_id("tools-sha512-output")
                             .text_size(px(11.0))
                             .text_color(move || theme().muted_foreground),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                text(move || format!("Base64: {}", store::tool_base64_encoded()))
+                                    .test_id("tools-base64-output")
+                                    .text_size(px(12.0))
+                                    .text_color(move || theme().muted_foreground),
+                            )
+                            .child(ui::secondary_btn_id(
+                                "tools-copy-base64",
+                                "Copy Base64",
+                                None,
+                                || {
+                                    store::copy_text_with_status(
+                                        "Base64",
+                                        store::tool_base64_encoded().to_string(),
+                                    )
+                                },
+                            )),
+                    )
+                    .child(
+                        text(move || format!("URL-Encoded: {}", store::tool_url_encoded()))
+                            .test_id("tools-url-output")
+                            .text_size(px(12.0))
+                            .text_color(move || theme().muted_foreground),
                     ),
             )
             .child(

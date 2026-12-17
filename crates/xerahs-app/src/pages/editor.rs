@@ -142,6 +142,15 @@ pub fn editor_page() -> impl IntoElement {
                         .child(ui::secondary_btn_id("fx-bright", "Bright+", None, || {
                             store::editor_apply_effect(ImageEffectKind::Brightness(24), "Brightness +24");
                         }))
+                        .child(ui::secondary_btn_id("fx-contrast", "Contrast+", None, || {
+                            store::editor_apply_effect(ImageEffectKind::Contrast(32), "Contrast +32");
+                        }))
+                        .child(ui::secondary_btn_id("fx-border", "Border", None, || {
+                            store::editor_apply_effect(ImageEffectKind::Border(4), "Border 4px");
+                        }))
+                        .child(ui::secondary_btn_id("fx-round", "Round", None, || {
+                            store::editor_apply_effect(ImageEffectKind::RoundedCorners(16), "Rounded Corners");
+                        }))
                         .child(ui::secondary_btn_id("canvas-rotate", "Rotate 90°", None, || {
                             store::editor_rotate_90_cw();
                         }))

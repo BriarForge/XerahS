@@ -1292,6 +1292,9 @@ pub enum ImageEffectKind {
     Pixelate(u32),
     BoxBlur(u32),
     Brightness(i32),
+    Contrast(i32),
+    Border(u32),
+    RoundedCorners(u32),
 }
 
 /// Applies a deterministic RGBA image effect in place.
@@ -1332,6 +1335,56 @@ pub fn apply_effect_rgba(rgba: &mut [u8], width: u32, height: u32, effect: Image
                 px[0] = (px[0] as i32 + delta).clamp(0, 255) as u8;
                 px[1] = (px[1] as i32 + delta).clamp(0, 255) as u8;
                 px[2] = (px[2] as i32 + delta).clamp(0, 255) as u8;
+            }
+        }
+        ImageEffectKind::Contrast(amount) => {
+            let f = (259.0 * (amount as f32 + 255.0)) / (255.0 * (259.0 - amount as f32).max(1.0));
+            for px in rgba.chunks_exact_mut(4) {
+                for c in 0..3 {
+                    px[c] = (f * (px[c] as f32 - 128.0) + 128.0).clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        ImageEffectKind::Border(thickness) => {
+            let t = (thickness as usize).min(w / 2).min(h / 2);
+            for y in 0..h {
+                for x in 0..w {
+                    if x < t || y < t || x >= w - t || y >= h - t {
+                        let idx = (y * w + x) * 4;
+                        rgba[idx] = 24;
+                        rgba[idx + 1] = 24;
+                        rgba[idx + 2] = 27;
+                        rgba[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        ImageEffectKind::RoundedCorners(radius) => {
+            let r = (radius as f32).min(w as f32 * 0.5).min(h as f32 * 0.5);
+            let r2 = r * r;
+            for y in 0..h {
+                for x in 0..w {
+                    let cx = if (x as f32) < r {
+                        r
+                    } else if (x as f32) > (w as f32 - 1.0 - r) {
+                        w as f32 - 1.0 - r
+                    } else {
+                        continue;
+                    };
+                    let cy = if (y as f32) < r {
+                        r
+                    } else if (y as f32) > (h as f32 - 1.0 - r) {
+                        h as f32 - 1.0 - r
+                    } else {
+                        continue;
+                    };
+                    let dx = x as f32 - cx;
+                    let dy = y as f32 - cy;
+                    if dx * dx + dy * dy > r2 {
+                        let idx = (y * w + x) * 4;
+                        rgba[idx + 3] = 0;
+                    }
+                }
             }
         }
         ImageEffectKind::Pixelate(block) => {
