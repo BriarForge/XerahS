@@ -80,8 +80,16 @@ pub fn step_allocation(highest: i64, start: i64, reset: bool) -> Value {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum AnnotationKind {
+    Rectangle,
+    Arrow { x0: f64, y0: f64, x1: f64, y1: f64 },
+    Step { cx: f64, cy: f64, number: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RectAnnotation {
     pub id: usize,
+    pub kind: AnnotationKind,
     pub left: f64,
     pub top: f64,
     pub right: f64,
@@ -180,6 +188,7 @@ impl EditorSession {
         self.next_id += 1;
         self.annotations.push(RectAnnotation {
             id,
+            kind: AnnotationKind::Rectangle,
             left,
             top,
             right,
@@ -192,6 +201,115 @@ impl EditorSession {
         });
         self.selected = vec![id];
         true
+    }
+
+    pub fn create_arrow(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
+        let dx = end[0] - start[0];
+        let dy = end[1] - start[1];
+        if (dx * dx + dy * dy).sqrt() < 3.0 {
+            return false;
+        }
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Arrow {
+                x0: start[0],
+                y0: start[1],
+                x1: end[0],
+                y1: end[1],
+            },
+            left: start[0].min(end[0]),
+            top: start[1].min(end[1]),
+            right: start[0].max(end[0]),
+            bottom: start[1].max(end[1]),
+            stroke_color: self.tool_stroke_color.clone(),
+            fill_color: self.tool_fill_color.clone(),
+            stroke_width: self.tool_stroke_width,
+            rotation_degrees: 0.0,
+            opacity: self.tool_opacity,
+        });
+        self.selected = vec![id];
+        true
+    }
+
+    pub fn create_step(&mut self, cx: f64, cy: f64) -> i64 {
+        let highest = self
+            .annotations
+            .iter()
+            .filter_map(|a| match a.kind {
+                AnnotationKind::Step { number, .. } => Some(number),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let next = step_allocation(highest, 1, false)
+            .get("next")
+            .and_then(Value::as_i64)
+            .unwrap_or(highest + 1);
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        let r = 18.0;
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Step {
+                cx,
+                cy,
+                number: next,
+            },
+            left: cx - r,
+            top: cy - r,
+            right: cx + r,
+            bottom: cy + r,
+            stroke_color: self.tool_stroke_color.clone(),
+            fill_color: self.tool_stroke_color.clone(),
+            stroke_width: self.tool_stroke_width,
+            rotation_degrees: 0.0,
+            opacity: self.tool_opacity,
+        });
+        self.selected = vec![id];
+        next
+    }
+
+    pub fn hit_test(&self, x: f64, y: f64) -> Option<usize> {
+        let pad = 8.0;
+        for ann in self.annotations.iter().rev() {
+            if x >= ann.left - pad
+                && x <= ann.right + pad
+                && y >= ann.top - pad
+                && y <= ann.bottom + pad
+            {
+                return Some(ann.id);
+            }
+        }
+        None
+    }
+
+    pub fn translate_all_for_crop(&mut self, ox: f64, oy: f64, new_w: u32, new_h: u32) {
+        self.push_undo();
+        self.source_width = new_w;
+        self.source_height = new_h;
+        for ann in &mut self.annotations {
+            ann.left -= ox;
+            ann.right -= ox;
+            ann.top -= oy;
+            ann.bottom -= oy;
+            match &mut ann.kind {
+                AnnotationKind::Rectangle => {}
+                AnnotationKind::Arrow { x0, y0, x1, y1 } => {
+                    *x0 -= ox;
+                    *y0 -= oy;
+                    *x1 -= ox;
+                    *y1 -= oy;
+                }
+                AnnotationKind::Step { cx, cy, .. } => {
+                    *cx -= ox;
+                    *cy -= oy;
+                }
+            }
+        }
     }
 
     pub fn select(&mut self, ids: Vec<usize>) {
@@ -211,6 +329,19 @@ impl EditorSession {
                 ann.right += dx;
                 ann.top += dy;
                 ann.bottom += dy;
+                match &mut ann.kind {
+                    AnnotationKind::Rectangle => {}
+                    AnnotationKind::Arrow { x0, y0, x1, y1 } => {
+                        *x0 += dx;
+                        *y0 += dy;
+                        *x1 += dx;
+                        *y1 += dy;
+                    }
+                    AnnotationKind::Step { cx, cy, .. } => {
+                        *cx += dx;
+                        *cy += dy;
+                    }
+                }
             }
         }
     }
@@ -1060,4 +1191,57 @@ pub fn apply_effect_rgba(rgba: &mut [u8], width: u32, height: u32, effect: Image
             }
         }
     }
+}
+
+/// Applies an effect to a rectangular sub-region `[x0..x1, y0..y1)` of an RGBA buffer.
+pub fn apply_effect_region_rgba(
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    rect: [u32; 4],
+    effect: ImageEffectKind,
+) {
+    let x0 = rect[0].min(width);
+    let y0 = rect[1].min(height);
+    let x1 = rect[2].min(width);
+    let y1 = rect[3].min(height);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let rw = (x1 - x0) as usize;
+    let rh = (y1 - y0) as usize;
+    let w = width as usize;
+    let mut sub = vec![0u8; rw * rh * 4];
+    for sy in 0..rh {
+        let src_off = ((y0 as usize + sy) * w + x0 as usize) * 4;
+        let dst_off = sy * rw * 4;
+        sub[dst_off..dst_off + rw * 4].copy_from_slice(&rgba[src_off..src_off + rw * 4]);
+    }
+    apply_effect_rgba(&mut sub, rw as u32, rh as u32, effect);
+    for sy in 0..rh {
+        let dst_off = ((y0 as usize + sy) * w + x0 as usize) * 4;
+        let src_off = sy * rw * 4;
+        rgba[dst_off..dst_off + rw * 4].copy_from_slice(&sub[src_off..src_off + rw * 4]);
+    }
+}
+
+/// Crops an RGBA buffer to `[x0..x1, y0..y1)` and returns `(new_w, new_h, new_rgba)`.
+pub fn crop_rgba(rgba: &[u8], width: u32, height: u32, rect: [u32; 4]) -> Option<(u32, u32, Vec<u8>)> {
+    let x0 = rect[0].min(width);
+    let y0 = rect[1].min(height);
+    let x1 = rect[2].min(width);
+    let y1 = rect[3].min(height);
+    if x1 <= x0 + 3 || y1 <= y0 + 3 {
+        return None;
+    }
+    let nw = (x1 - x0) as usize;
+    let nh = (y1 - y0) as usize;
+    let w = width as usize;
+    let mut out = vec![0u8; nw * nh * 4];
+    for sy in 0..nh {
+        let src_off = ((y0 as usize + sy) * w + x0 as usize) * 4;
+        let dst_off = sy * nw * 4;
+        out[dst_off..dst_off + nw * 4].copy_from_slice(&rgba[src_off..src_off + nw * 4]);
+    }
+    Some((nw as u32, nh as u32, out))
 }

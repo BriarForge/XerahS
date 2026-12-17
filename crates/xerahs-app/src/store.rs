@@ -4,7 +4,10 @@ use chrono::Local;
 use nsh_core::{element::ImageSrc, prelude::*};
 use std::collections::BTreeMap;
 use xerahs_core::{
-    editor::{EditorSession, ImageEffectKind, RectAnnotation, apply_effect_rgba},
+    editor::{
+        EditorSession, ImageEffectKind, RectAnnotation, apply_effect_region_rgba,
+        apply_effect_rgba, crop_rgba,
+    },
     filename::{self, ExpandInput, ExpansionContext, ParseMode, PreviewOutput},
     pipeline::{self, PipelineOptions, PipelineOutput, RunPipelineInput},
     settings::ApplicationSettings,
@@ -405,6 +408,24 @@ pub fn editor_pointer_down(local_x: f32, local_y: f32) {
         );
         let ix = ((local_x - ox) / scale).clamp(0.0, s.canvas_width as f32) as f64;
         let iy = ((local_y - oy) / scale).clamp(0.0, s.canvas_height as f32) as f64;
+        if s.active_tool == AnnotationTool::Step {
+            let n = s.editor.create_step(ix, iy);
+            s.canvas_revision += 1;
+            s.status_override = Some(format!("Placed Step #{n}"));
+            s.drag_preview = None;
+            return;
+        }
+        if s.active_tool == AnnotationTool::Select {
+            if let Some(hit) = s.editor.hit_test(ix, iy) {
+                s.editor.select(vec![hit]);
+                s.drag_preview = Some(([ix, iy], [ix, iy]));
+                s.status_override = Some(format!("Selected annotation #{hit}"));
+            } else {
+                s.editor.select(vec![]);
+                s.drag_preview = None;
+            }
+            return;
+        }
         s.drag_preview = Some(([ix, iy], [ix, iy]));
     });
 }
@@ -445,13 +466,99 @@ pub fn editor_pointer_up(local_x: f32, local_y: f32) {
         );
         let ix = ((local_x - ox) / scale).clamp(0.0, s.canvas_width as f32) as f64;
         let iy = ((local_y - oy) / scale).clamp(0.0, s.canvas_height as f32) as f64;
-        if s.editor.create_rectangle(start, [ix, iy]) {
-            s.canvas_revision += 1;
-            s.status_override = Some(format!(
-                "Added {} annotation #{} in editor",
-                s.active_tool.label(),
-                s.editor.annotations.len()
-            ));
+        let end = [ix, iy];
+
+        match s.active_tool {
+            AnnotationTool::Select => {
+                let dx = end[0] - start[0];
+                let dy = end[1] - start[1];
+                if dx.abs() > 1.0 || dy.abs() > 1.0 {
+                    s.editor.move_selection(dx, dy);
+                    s.canvas_revision += 1;
+                    s.status_override = Some("Moved selected annotation".to_owned());
+                }
+            }
+            AnnotationTool::Rectangle => {
+                if s.editor.create_rectangle(start, end) {
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!(
+                        "Added Rectangle annotation #{} in editor",
+                        s.editor.annotations.len()
+                    ));
+                }
+            }
+            AnnotationTool::Arrow => {
+                if s.editor.create_arrow(start, end) {
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!(
+                        "Added Arrow annotation #{} in editor",
+                        s.editor.annotations.len()
+                    ));
+                }
+            }
+            AnnotationTool::Step => {}
+            AnnotationTool::Blur => {
+                let rect = [
+                    start[0].min(end[0]).round().max(0.0) as u32,
+                    start[1].min(end[1]).round().max(0.0) as u32,
+                    start[0].max(end[0]).round().max(0.0) as u32,
+                    start[1].max(end[1]).round().max(0.0) as u32,
+                ];
+                if rect[2] > rect[0] + 2 && rect[3] > rect[1] + 2 {
+                    apply_effect_region_rgba(
+                        &mut s.canvas_rgba,
+                        s.canvas_width,
+                        s.canvas_height,
+                        rect,
+                        ImageEffectKind::BoxBlur(6),
+                    );
+                    s.canvas_image_src =
+                        ImageSrc::rgba(s.canvas_width, s.canvas_height, s.canvas_rgba.clone());
+                    s.canvas_revision += 1;
+                    s.status_override = Some("Applied region Blur".to_owned());
+                }
+            }
+            AnnotationTool::Pixelate => {
+                let rect = [
+                    start[0].min(end[0]).round().max(0.0) as u32,
+                    start[1].min(end[1]).round().max(0.0) as u32,
+                    start[0].max(end[0]).round().max(0.0) as u32,
+                    start[1].max(end[1]).round().max(0.0) as u32,
+                ];
+                if rect[2] > rect[0] + 2 && rect[3] > rect[1] + 2 {
+                    apply_effect_region_rgba(
+                        &mut s.canvas_rgba,
+                        s.canvas_width,
+                        s.canvas_height,
+                        rect,
+                        ImageEffectKind::Pixelate(12),
+                    );
+                    s.canvas_image_src =
+                        ImageSrc::rgba(s.canvas_width, s.canvas_height, s.canvas_rgba.clone());
+                    s.canvas_revision += 1;
+                    s.status_override = Some("Applied region Pixelate".to_owned());
+                }
+            }
+            AnnotationTool::Crop => {
+                let rect = [
+                    start[0].min(end[0]).round().max(0.0) as u32,
+                    start[1].min(end[1]).round().max(0.0) as u32,
+                    start[0].max(end[0]).round().max(0.0) as u32,
+                    start[1].max(end[1]).round().max(0.0) as u32,
+                ];
+                if let Some((nw, nh, cropped)) =
+                    crop_rgba(&s.canvas_rgba, s.canvas_width, s.canvas_height, rect)
+                {
+                    s.canvas_width = nw;
+                    s.canvas_height = nh;
+                    s.canvas_image_src = ImageSrc::rgba(nw, nh, cropped.clone());
+                    s.canvas_rgba = cropped;
+                    s.editor
+                        .translate_all_for_crop(rect[0] as f64, rect[1] as f64, nw, nh);
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!("Cropped canvas to {nw}x{nh}"));
+                }
+            }
         }
     });
 }

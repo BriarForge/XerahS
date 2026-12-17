@@ -4,9 +4,9 @@
 //! - Live mouse drag-to-draw annotations (`on_press_down`, `on_mouse_move`, `on_mouse_up`)
 
 use nsh_base::theme;
-use nsh_core::{Bounds, Point, Size, prelude::*};
+use nsh_core::{Bounds, Point, Size, canvas::{CanvasTextAlign, CanvasTextBaseline}, prelude::*};
 use xerahs_core::{
-    editor::ImageEffectKind,
+    editor::{AnnotationKind, ImageEffectKind, step_format},
     state::{AnnotationTool, AppCommand},
 };
 
@@ -162,36 +162,76 @@ pub fn editor_page() -> impl IntoElement {
                             Point::new(px(ox), px(oy)),
                             Size::new(px(draw_w), px(draw_h)),
                         );
-                        let mut p = Painter::new()
-                            .draw_image_src(&src, dest)
-                            .stroke_color(theme().destructive.light)
-                            .line_width(2.5);
+                        let mut p = Painter::new().draw_image_src(&src, dest);
+                        let accent_red = theme().destructive.light;
+                        let accent_blue = theme().primary.light;
+                        let label_fg = theme().primary_foreground.light;
+                        let active_tool = store::active_tool();
 
                         for ann in anns {
-                            let r = Bounds::new(
-                                Point::new(
-                                    px(ox + ann.left as f32 * scale),
-                                    px(oy + ann.top as f32 * scale),
-                                ),
-                                Size::new(
-                                    px(((ann.right - ann.left) as f32 * scale).max(2.0)),
-                                    px(((ann.bottom - ann.top) as f32 * scale).max(2.0)),
-                                ),
-                            );
-                            p = p.stroke_rect(r);
+                            match ann.kind {
+                                AnnotationKind::Rectangle => {
+                                    let r = Bounds::new(
+                                        Point::new(
+                                            px(ox + ann.left as f32 * scale),
+                                            px(oy + ann.top as f32 * scale),
+                                        ),
+                                        Size::new(
+                                            px(((ann.right - ann.left) as f32 * scale).max(2.0)),
+                                            px(((ann.bottom - ann.top) as f32 * scale).max(2.0)),
+                                        ),
+                                    );
+                                    p = p.stroke_color(accent_red).line_width(2.5).stroke_rect(r);
+                                }
+                                AnnotationKind::Arrow { x0, y0, x1, y1 } => {
+                                    p = draw_arrow(
+                                        p,
+                                        ox + x0 as f32 * scale,
+                                        oy + y0 as f32 * scale,
+                                        ox + x1 as f32 * scale,
+                                        oy + y1 as f32 * scale,
+                                        accent_red,
+                                    );
+                                }
+                                AnnotationKind::Step { cx, cy, number } => {
+                                    let sx = ox + cx as f32 * scale;
+                                    let sy = oy + cy as f32 * scale;
+                                    let label = step_format(number, "numeric");
+                                    p = p
+                                        .begin_path()
+                                        .arc(sx, sy, 14.0_f32, 0.0_f32, std::f32::consts::TAU)
+                                        .fill_color(accent_red)
+                                        .fill()
+                                        .fill_color(label_fg)
+                                        .text_align(CanvasTextAlign::Center)
+                                        .text_baseline(CanvasTextBaseline::Middle)
+                                        .fill_text(&label, sx, sy);
+                                }
+                            }
                         }
 
                         if let Some((s, e)) = preview {
-                            let l = s[0].min(e[0]) as f32;
-                            let t = s[1].min(e[1]) as f32;
-                            let rw = (s[0] - e[0]).abs() as f32;
-                            let rh = (s[1] - e[1]).abs() as f32;
-                            if rw > 1.0 && rh > 1.0 {
-                                let pr = Bounds::new(
-                                    Point::new(px(ox + l * scale), px(oy + t * scale)),
-                                    Size::new(px(rw * scale), px(rh * scale)),
+                            if active_tool == AnnotationTool::Arrow {
+                                p = draw_arrow(
+                                    p,
+                                    ox + s[0] as f32 * scale,
+                                    oy + s[1] as f32 * scale,
+                                    ox + e[0] as f32 * scale,
+                                    oy + e[1] as f32 * scale,
+                                    accent_blue,
                                 );
-                                p = p.stroke_color(theme().primary.light).line_width(2.0).stroke_rect(pr);
+                            } else if active_tool != AnnotationTool::Select {
+                                let l = s[0].min(e[0]) as f32;
+                                let t = s[1].min(e[1]) as f32;
+                                let rw = (s[0] - e[0]).abs() as f32;
+                                let rh = (s[1] - e[1]).abs() as f32;
+                                if rw > 1.0 && rh > 1.0 {
+                                    let pr = Bounds::new(
+                                        Point::new(px(ox + l * scale), px(oy + t * scale)),
+                                        Size::new(px(rw * scale), px(rh * scale)),
+                                    );
+                                    p = p.stroke_color(accent_blue).line_width(2.0).stroke_rect(pr);
+                                }
                             }
                         }
                         p
@@ -226,4 +266,35 @@ pub fn editor_page() -> impl IntoElement {
                         .text_color(move || theme().muted_foreground),
                 ),
         )
+}
+
+fn draw_arrow(p: Painter, x0: f32, y0: f32, x1: f32, y1: f32, color: Hsla) -> Painter {
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 2.0 {
+        return p;
+    }
+    let ux = dx / len;
+    let uy = dy / len;
+    let head_len = 14.0_f32.min(len * 0.45);
+    let head_w = 7.0_f32;
+    let bx = x1 - ux * head_len;
+    let by = y1 - uy * head_len;
+    let px_n = -uy * head_w;
+    let py_n = ux * head_w;
+
+    p.begin_path()
+        .move_to(x0, y0)
+        .line_to(bx, by)
+        .stroke_color(color)
+        .line_width(3.0)
+        .stroke()
+        .begin_path()
+        .move_to(x1, y1)
+        .line_to(bx + px_n, by + py_n)
+        .line_to(bx - px_n, by - py_n)
+        .close_path()
+        .fill_color(color)
+        .fill()
 }
