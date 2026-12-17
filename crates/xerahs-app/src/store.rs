@@ -2282,6 +2282,62 @@ pub fn toggle_workflow(id: &str) {
     persist_workflows(&snapshot);
 }
 
+pub fn workflow_has_action(id: &str, action: &str) -> bool {
+    workflows_signal().with(|w| {
+        w.items.iter().find(|x| x.id == id).is_some_and(|wf| {
+            wf.after_capture.iter().any(|a| {
+                a == action || (action == "image-clipboard" && a == "copy")
+            })
+        })
+    })
+}
+
+pub fn toggle_workflow_action(id: &str, action: &str) {
+    const ORDER: [&str; 5] = [
+        "annotation",
+        "save",
+        "image-clipboard",
+        "upload",
+        "url-clipboard",
+    ];
+    let mut snapshot = Vec::new();
+    let mut msg = None;
+    workflows_signal().update(|w| {
+        if let Some(wf) = w.items.iter_mut().find(|x| x.id == id) {
+            let had = wf.after_capture.iter().any(|a| {
+                a == action || (action == "image-clipboard" && a == "copy")
+            });
+            if had {
+                wf.after_capture.retain(|a| {
+                    !(a == action || (action == "image-clipboard" && a == "copy"))
+                });
+                if action == "upload" {
+                    wf.after_capture.retain(|a| a != "url-clipboard");
+                }
+            } else {
+                wf.after_capture.push(action.to_owned());
+                if action == "url-clipboard" && !wf.after_capture.iter().any(|a| a == "upload") {
+                    wf.after_capture.push("upload".to_owned());
+                }
+            }
+            // Keep canonical pipeline order
+            wf.after_capture.sort_by_key(|a| {
+                ORDER
+                    .iter()
+                    .position(|&k| k == a || (k == "image-clipboard" && a == "copy"))
+                    .unwrap_or(99)
+            });
+            let state_label = if had { "off" } else { "on" };
+            msg = Some(format!("Workflow '{}': {action} {state_label}", wf.name));
+        }
+        snapshot = w.items.clone();
+    });
+    if let Some(m) = msg {
+        state().update(|s| s.status_override = Some(m));
+    }
+    persist_workflows(&snapshot);
+}
+
 pub fn set_workflow_hotkey(id: &str, hotkey: String) {
     let mut snapshot = Vec::new();
     let mut msg = None;

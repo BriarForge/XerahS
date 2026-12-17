@@ -102,8 +102,12 @@ fn workflow_hotkey_configuration_validates_and_runs_region_capture() {
     app.wait_for("Canvas 640x360 (rev 2) — 0 vector annotation(s)")
         .unwrap();
 
-    // Clear and disable workflow
+    // Toggle per-workflow Annotate pill on and verify feedback
     app.press("id:nav-workflows").unwrap();
+    app.press("id:wf-act-capture-region-annotation").unwrap();
+    app.wait_for("Workflow 'Capture Region': annotation on").unwrap();
+
+    // Clear and disable workflow
     app.press("id:clear-wf-capture-region").unwrap();
     app.wait_for("Cleared hotkey for 'Capture Region'").unwrap();
     app.press("id:toggle-wf-capture-region").unwrap();

@@ -5,6 +5,60 @@ use nsh_core::prelude::*;
 
 use crate::{nav::Route, store, ui};
 
+const WORKFLOW_ACTIONS: &[(&str, &str)] = &[
+    ("annotation", "Annotate"),
+    ("save", "Save"),
+    ("image-clipboard", "Copy Image"),
+    ("upload", "Upload"),
+    ("url-clipboard", "Copy URL"),
+];
+
+fn action_pill(wf_id: String, action: &'static str, label: &'static str) -> impl IntoElement {
+    let id_active_border = wf_id.clone();
+    let id_active_bg = wf_id.clone();
+    let id_active_fg = wf_id.clone();
+    let id_click = wf_id.clone();
+    let test_id = format!("wf-act-{wf_id}-{action}");
+
+    button()
+        .test_id(&test_id)
+        .accessibility_label(format!("Toggle {label} for {wf_id}"))
+        .h(px(24.0))
+        .px_2p5()
+        .rounded(px(99.0))
+        .border_1()
+        .border_color(move || {
+            if store::workflow_has_action(&id_active_border, action) {
+                theme().primary
+            } else {
+                theme().border
+            }
+        })
+        .bg(move || {
+            if store::workflow_has_action(&id_active_bg, action) {
+                theme().primary.opacity(0.14)
+            } else {
+                theme().card
+            }
+        })
+        .hover(|s| s.opacity(0.85))
+        .items_center()
+        .justify_center()
+        .on_press(move || store::toggle_workflow_action(&id_click, action))
+        .child(
+            text(label)
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if store::workflow_has_action(&id_active_fg, action) {
+                        theme().primary
+                    } else {
+                        theme().muted_foreground
+                    }
+                }),
+        )
+}
+
 pub fn workflows_page() -> impl IntoElement {
     let capture_ref = element_ref();
     let capture_ref_row = capture_ref.clone();
@@ -182,7 +236,25 @@ pub fn workflows_page() -> impl IntoElement {
                             let rm_btn_a11y = format!("Remove {}", item.name);
                             let is_custom = item.id.starts_with("custom-");
                             let capture_ref_btn = capture_ref_row.clone();
-                            let actions = item.after_capture.join(" → ");
+                            let wf_id_pills = item.id.clone();
+
+                            let mut action_bar = view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1()
+                                .pt_1()
+                                .child(
+                                    text("After capture:")
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(move || theme().muted_foreground)
+                                        .pr_1(),
+                                );
+                            for &(act_key, act_label) in WORKFLOW_ACTIONS {
+                                action_bar =
+                                    action_bar.child(action_pill(wf_id_pills.clone(), act_key, act_label));
+                            }
 
                             view()
                                 .gap_2()
@@ -218,8 +290,8 @@ pub fn workflows_page() -> impl IntoElement {
                                                         .text_color(move || theme().foreground),
                                                 )
                                                 .child(
-                                                    text(format!("{} · {}", item.job, actions))
-                                                        .text_size(px(12.0))
+                                                    text(item.job.clone())
+                                                        .text_size(px(11.0))
                                                         .text_color(move || theme().muted_foreground),
                                                 ),
                                         )
@@ -390,6 +462,7 @@ pub fn workflows_page() -> impl IntoElement {
                                                 }),
                                         ),
                                 )
+                                .child(action_bar)
                                 .child(when(
                                     move || {
                                         store::recording_workflow_id().as_deref()
