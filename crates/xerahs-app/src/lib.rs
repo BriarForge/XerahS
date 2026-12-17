@@ -140,7 +140,6 @@ pub fn App() -> impl IntoElement {
     view()
         .flex_1()
         .child(app_window().id("main").content(content))
-        .child(pages::region_overlay_window())
         .child(
             app_window()
                 .id("pin")

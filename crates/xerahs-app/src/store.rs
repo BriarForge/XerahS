@@ -333,11 +333,18 @@ impl RegionOverlayRender {
     }
 }
 
+#[derive(Clone)]
+struct RegionOverlaySlot {
+    rgba: Vec<u8>,
+    render: RegionOverlayRender,
+}
+
 #[derive(Clone, Default)]
 struct RegionOverlayState {
     open: bool,
-    rgba: Vec<u8>,
-    render: Option<RegionOverlayRender>,
+    monitors: Vec<RegionOverlaySlot>,
+    active_monitor: Option<usize>,
+    hovered_monitor: Option<usize>,
     dragging: bool,
     after_capture: Option<Vec<String>>,
 }
@@ -346,57 +353,65 @@ fn region_overlay() -> Signal<RegionOverlayState> {
     global::<RegionOverlayState>()
 }
 
-pub fn region_overlay_open() -> bool {
-    region_overlay().with(|o| o.open)
+pub fn region_overlay_render_data(monitor_idx: usize) -> Option<(RegionOverlayRender, bool)> {
+    region_overlay().with(|o| {
+        let slot = o.monitors.get(monitor_idx)?;
+        let is_hovered = o.hovered_monitor.unwrap_or(0) == monitor_idx;
+        Some((slot.render.clone(), is_hovered))
+    })
 }
 
-pub fn region_overlay_render_data() -> Option<RegionOverlayRender> {
-    region_overlay().with(|o| o.render.clone())
-}
-
-pub fn set_region_overlay_viewport(width: f32, height: f32) {
+pub fn set_region_overlay_viewport(monitor_idx: usize, width: f32, height: f32) {
     if width < 10.0 || height < 10.0 {
         return;
     }
     region_overlay().update(|o| {
-        if let Some(ref mut r) = o.render {
-            r.viewport = (width, height);
+        if let Some(slot) = o.monitors.get_mut(monitor_idx) {
+            slot.render.viewport = (width, height);
         }
     });
 }
 
-pub fn region_overlay_pointer_down(x: f32, y: f32) {
+pub fn region_overlay_pointer_down(monitor_idx: usize, x: f32, y: f32) {
     region_overlay().update(|o| {
         o.dragging = true;
-        if let Some(ref mut r) = o.render {
-            r.pointer = (x, y);
-            r.drag_start = Some((x, y));
-            r.drag_end = Some((x, y));
-        }
-    });
-}
-
-pub fn region_overlay_pointer_move(x: f32, y: f32) {
-    region_overlay().update(|o| {
-        if let Some(ref mut r) = o.render {
-            r.pointer = (x, y);
-            if o.dragging {
-                r.drag_end = Some((x, y));
+        o.active_monitor = Some(monitor_idx);
+        o.hovered_monitor = Some(monitor_idx);
+        for (idx, slot) in o.monitors.iter_mut().enumerate() {
+            if idx == monitor_idx {
+                slot.render.pointer = (x, y);
+                slot.render.drag_start = Some((x, y));
+                slot.render.drag_end = Some((x, y));
+            } else {
+                slot.render.drag_start = None;
+                slot.render.drag_end = None;
             }
         }
     });
 }
 
-pub fn region_overlay_pointer_up(x: f32, y: f32) {
+pub fn region_overlay_pointer_move(monitor_idx: usize, x: f32, y: f32) {
+    region_overlay().update(|o| {
+        o.hovered_monitor = Some(monitor_idx);
+        if let Some(slot) = o.monitors.get_mut(monitor_idx) {
+            slot.render.pointer = (x, y);
+            if o.dragging && o.active_monitor == Some(monitor_idx) {
+                slot.render.drag_end = Some((x, y));
+            }
+        }
+    });
+}
+
+pub fn region_overlay_pointer_up(monitor_idx: usize, x: f32, y: f32) {
     let quick_confirm = state().with_untracked(|s| s.settings.quick_confirm_region);
     let mut should_confirm = false;
     region_overlay().update(|o| {
-        if o.dragging {
+        if o.dragging && o.active_monitor == Some(monitor_idx) {
             o.dragging = false;
-            if let Some(ref mut r) = o.render {
-                r.pointer = (x, y);
-                r.drag_end = Some((x, y));
-                if quick_confirm && r.selection_pixel_rect().is_some() {
+            if let Some(slot) = o.monitors.get_mut(monitor_idx) {
+                slot.render.pointer = (x, y);
+                slot.render.drag_end = Some((x, y));
+                if quick_confirm && slot.render.selection_pixel_rect().is_some() {
                     should_confirm = true;
                 }
             }
@@ -409,7 +424,11 @@ pub fn region_overlay_pointer_up(x: f32, y: f32) {
 
 pub fn nudge_region_overlay(dx: f32, dy: f32) {
     region_overlay().update(|o| {
-        if let Some(ref mut r) = o.render {
+        let Some(idx) = o.active_monitor else {
+            return;
+        };
+        if let Some(slot) = o.monitors.get_mut(idx) {
+            let r = &mut slot.render;
             if let (Some(mut s), Some(mut e)) = (r.drag_start, r.drag_end) {
                 s.0 = (s.0 + dx).clamp(0.0, r.viewport.0);
                 s.1 = (s.1 + dy).clamp(0.0, r.viewport.1);
@@ -430,33 +449,46 @@ pub fn cancel_region_overlay() {
     region_overlay().update(|o| {
         o.open = false;
         o.dragging = false;
-        o.rgba.clear();
-        o.render = None;
+        o.active_monitor = None;
+        o.hovered_monitor = None;
+        o.monitors.clear();
         o.after_capture = None;
     });
+    crate::pages::close_region_overlay_windows();
     state().update(|s| {
         s.capture_lifecycle = s.capture_lifecycle.clone().transition(CaptureEvent::Cancel);
     });
 }
 
 pub fn confirm_region_overlay() {
+    let was_open = region_overlay().with_untracked(|o| o.open);
+    if !was_open {
+        return;
+    }
     let mut taken: Option<(u32, u32, Vec<u8>, Option<Vec<String>>)> = None;
     region_overlay().update(|o| {
-        if let Some(ref r) = o.render {
-            if let Some(rect) = r.selection_pixel_rect() {
-                if let Some((cw, ch, cropped)) =
-                    crop_rgba(&o.rgba, r.image_width, r.image_height, rect)
-                {
-                    taken = Some((cw, ch, cropped, o.after_capture.take()));
+        if let Some(idx) = o.active_monitor {
+            if let Some(slot) = o.monitors.get(idx) {
+                if let Some(rect) = slot.render.selection_pixel_rect() {
+                    if let Some((cw, ch, cropped)) = crop_rgba(
+                        &slot.rgba,
+                        slot.render.image_width,
+                        slot.render.image_height,
+                        rect,
+                    ) {
+                        taken = Some((cw, ch, cropped, o.after_capture.take()));
+                    }
                 }
             }
         }
         o.open = false;
         o.dragging = false;
-        o.rgba.clear();
-        o.render = None;
+        o.active_monitor = None;
+        o.hovered_monitor = None;
+        o.monitors.clear();
         o.after_capture = None;
     });
+    crate::pages::close_region_overlay_windows();
     if let Some((w, h, rgba, actions)) = taken {
         finalize_captured_frame(CaptureKind::Region, w, h, rgba, actions);
     } else {
@@ -979,6 +1011,51 @@ pub fn run_workflow(id: &str) {
     trigger_capture_with_actions(kind, Some(wf.after_capture));
 }
 
+fn match_display_to_monitor(
+    disp: &nsh_core::desktop::Display,
+    os_monitors: &[xerahs_platform::MonitorInfo],
+    used: &mut [bool],
+) -> Option<xerahs_platform::MonitorInfo> {
+    if disp.primary {
+        if let Some((i, m)) = os_monitors
+            .iter()
+            .enumerate()
+            .find(|(i, m)| !used[*i] && m.primary)
+        {
+            used[i] = true;
+            return Some(m.clone());
+        }
+    }
+    if !disp.name.is_empty() {
+        if let Some((i, m)) = os_monitors
+            .iter()
+            .enumerate()
+            .find(|(i, m)| !used[*i] && (m.name == disp.name || m.id == disp.name))
+        {
+            used[i] = true;
+            return Some(m.clone());
+        }
+    }
+    let scale = disp.scale_factor.max(0.5);
+    let exp_w = disp.bounds.size.width.0 * scale;
+    let exp_h = disp.bounds.size.height.0 * scale;
+    let best = os_monitors
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !used[*i])
+        .min_by(|(_, a), (_, b)| {
+            let da = (a.width as f32 - exp_w).abs() + (a.height as f32 - exp_h).abs();
+            let db = (b.width as f32 - exp_w).abs() + (b.height as f32 - exp_h).abs();
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(i, m)| (i, m.clone()));
+    if let Some((i, m)) = best {
+        used[i] = true;
+        return Some(m);
+    }
+    None
+}
+
 fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Option<Vec<String>>) {
     state().update(|s| {
         s.status_override = None;
@@ -986,42 +1063,94 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
     });
 
     let backend = xerahs_platform::default_capture_backend();
-    // On live desktop sessions, Region capture opens the native NSH AboveDock fullscreen overlay
-    // (frozen screen backdrop + dimmed mask + crosshair + live WxH + drag/nudge/Esc/Enter).
+    // On live desktop sessions, Region capture opens one native NSH AboveDock fullscreen
+    // overlay per connected display so every monitor renders its own exact 1:1 frozen pixels.
     if kind == CaptureKind::Region && std::env::var_os("XERAHS_HEADLESS").is_none() {
-        // Capture the primary monitor's exact bounds so the frozen backdrop matches
-        // the fullscreen overlay window 1:1 on multi-monitor desktops without squashing.
-        let primary = backend
-            .list_monitors()
-            .ok()
-            .and_then(|mons| mons.iter().find(|m| m.primary).cloned().or_else(|| mons.into_iter().next()));
-        let frame = match primary {
-            Some(m) => backend
-                .capture_region(m.x, m.y, m.width, m.height)
-                .or_else(|_| backend.capture_screen())
-                .ok(),
-            None => backend.capture_screen().ok(),
-        };
-        let (w, h, rgba) = match frame {
-            Some(f) => (f.width, f.height, f.rgba),
-            None => make_sample_canvas(1280, 720),
-        };
-        let backdrop = ImageSrc::rgba(w, h, rgba.clone());
+        crate::pages::close_region_overlay_windows();
+        let os_monitors = backend.list_monitors().unwrap_or_default();
+        let nsh_displays = nsh_core::element::desktop::displays();
+
+        let mut display_ids: Vec<Option<nsh_core::desktop::DisplayId>> = Vec::new();
+        let mut slots: Vec<RegionOverlaySlot> = Vec::new();
+        let mut primary_idx: usize = 0;
+
+        if !nsh_displays.is_empty() {
+            let mut used = vec![false; os_monitors.len()];
+            for (i, disp) in nsh_displays.iter().enumerate() {
+                if disp.primary {
+                    primary_idx = i;
+                }
+                let matched = match_display_to_monitor(disp, &os_monitors, &mut used);
+                let frame = match matched {
+                    Some(m) => backend
+                        .capture_region(m.x, m.y, m.width, m.height)
+                        .or_else(|_| backend.capture_screen())
+                        .ok(),
+                    None => backend.capture_screen().ok(),
+                };
+                let (w, h, rgba) = match frame {
+                    Some(f) => (f.width, f.height, f.rgba),
+                    None => make_sample_canvas(1280, 720),
+                };
+                let vw = disp.bounds.size.width.0.max(1.0);
+                let vh = disp.bounds.size.height.0.max(1.0);
+                let backdrop = ImageSrc::rgba(w, h, rgba.clone());
+                slots.push(RegionOverlaySlot {
+                    rgba,
+                    render: RegionOverlayRender {
+                        backdrop,
+                        image_width: w,
+                        image_height: h,
+                        viewport: (vw, vh),
+                        pointer: (vw * 0.5, vh * 0.5),
+                        drag_start: None,
+                        drag_end: None,
+                    },
+                });
+                display_ids.push(Some(disp.id));
+            }
+        } else {
+            let primary = os_monitors
+                .iter()
+                .find(|m| m.primary)
+                .cloned()
+                .or_else(|| os_monitors.into_iter().next());
+            let frame = match primary {
+                Some(m) => backend
+                    .capture_region(m.x, m.y, m.width, m.height)
+                    .or_else(|_| backend.capture_screen())
+                    .ok(),
+                None => backend.capture_screen().ok(),
+            };
+            let (w, h, rgba) = match frame {
+                Some(f) => (f.width, f.height, f.rgba),
+                None => make_sample_canvas(1280, 720),
+            };
+            let backdrop = ImageSrc::rgba(w, h, rgba.clone());
+            slots.push(RegionOverlaySlot {
+                rgba,
+                render: RegionOverlayRender {
+                    backdrop,
+                    image_width: w,
+                    image_height: h,
+                    viewport: (w as f32, h as f32),
+                    pointer: (w as f32 * 0.5, h as f32 * 0.5),
+                    drag_start: None,
+                    drag_end: None,
+                },
+            });
+            display_ids.push(None);
+        }
+
         region_overlay().update(|o| {
             o.open = true;
             o.dragging = false;
-            o.rgba = rgba;
+            o.active_monitor = None;
+            o.hovered_monitor = Some(primary_idx);
+            o.monitors = slots;
             o.after_capture = after_capture_override;
-            o.render = Some(RegionOverlayRender {
-                backdrop,
-                image_width: w,
-                image_height: h,
-                viewport: (w as f32, h as f32),
-                pointer: (w as f32 * 0.5, h as f32 * 0.5),
-                drag_start: None,
-                drag_end: None,
-            });
         });
+        crate::pages::open_region_overlay_windows(&display_ids);
         return;
     }
 
