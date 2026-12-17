@@ -40,8 +40,8 @@ pub fn App() -> impl IntoElement {
             MenuItem::new("Capture Active Window")
                 .on_select(|| store::dispatch(AppCommand::CaptureWindow)),
             MenuItem::separator(),
+            MenuItem::new("Home & History").on_select(|| nav::go(nav::Route::Capture)),
             MenuItem::new("Image Editor").on_select(|| nav::go(nav::Route::Editor)),
-            MenuItem::new("History").on_select(|| nav::go(nav::Route::History)),
             MenuItem::new("Workflows & Hotkeys").on_select(|| nav::go(nav::Route::Workflows)),
             MenuItem::new("Settings").on_select(|| nav::go(nav::Route::Settings)),
             MenuItem::new("About XerahS").on_select(|| nav::go(nav::Route::About)),
@@ -59,12 +59,6 @@ pub fn App() -> impl IntoElement {
     }
 
     // In-window keyboard shortcuts (`desktop-native-ui` command map).
-    on_key("mod+1", |_| nav::go(nav::Route::Capture));
-    on_key("mod+2", |_| nav::go(nav::Route::Editor));
-    on_key("mod+3", |_| nav::go(nav::Route::History));
-    on_key("mod+4", |_| nav::go(nav::Route::Workflows));
-    on_key("mod+5", |_| nav::go(nav::Route::Destinations));
-    on_key("mod+6", |_| nav::go(nav::Route::Tools));
     on_key("mod+,", |_| nav::go(nav::Route::Settings));
     on_key("mod+i", |_| nav::go(nav::Route::About));
     on_key("mod+z", |_| store::dispatch(AppCommand::EditorUndo));

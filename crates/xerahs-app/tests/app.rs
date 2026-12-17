@@ -15,7 +15,18 @@ fn desktop_config() -> EngineConfig {
 fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
     let mut app = Headless::start(desktop_config()).unwrap();
     app.wait_for("XerahS").unwrap();
-    app.wait_for("Capture Actions").unwrap();
+    // Consolidated Home + History view opens immediately on launch
+    app.wait_for("20261217T0800_welcome.png").unwrap();
+
+    // Consolidated History on main view: optimistic delete -> empty state -> undo restore -> List/Grid switch
+    app.press("id:delete-seed-1").unwrap();
+    app.wait_for("No captures yet").unwrap();
+    app.wait_for("Deleted 20261217T0800_welcome.png").unwrap();
+    app.press("id:cmd-undo-history-delete").unwrap();
+    app.wait_for("20261217T0800_welcome.png").unwrap();
+    app.press("id:history-view-list").unwrap();
+    app.wait_for("20261217T0800_welcome.png").unwrap();
+    app.press("id:history-view-grid").unwrap();
 
     // Image Editor: full-viewport interactive Canvas, typed tool tabs, zoom, effects, undo/redo, save
     app.press("id:nav-editor").unwrap();
@@ -33,15 +44,6 @@ fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
     app.wait_for("Redid editor operation").unwrap();
     app.press("id:cmd-editor-save").unwrap();
     app.wait_for("Saved raster image and .xann annotation sidecar").unwrap();
-
-    // History: optimistic delete -> empty state -> undo restore
-    app.press("id:nav-history").unwrap();
-    app.wait_for("20261217T0800_welcome.png").unwrap();
-    app.press("id:delete-seed-1").unwrap();
-    app.wait_for("No captures yet").unwrap();
-    app.wait_for("Deleted 20261217T0800_welcome.png").unwrap();
-    app.press("id:cmd-undo-history-delete").unwrap();
-    app.wait_for("20261217T0800_welcome.png").unwrap();
 
     // Workflows, Destinations, Tools
     app.press("id:nav-workflows").unwrap();

@@ -374,11 +374,10 @@ pub fn text_field_owned(
         .text_color(move || theme().foreground)
 }
 
-/// Sidebar navigation row with active highlight and subtle shortcut hint.
+/// Sidebar navigation row with active highlight (clean label, no shortcut clutter).
 pub fn nav_item(
     id: &'static str,
     label: &'static str,
-    shortcut: &'static str,
     active: impl Fn() -> bool + Copy + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
@@ -402,7 +401,6 @@ pub fn nav_item(
                 .flex_1()
                 .flex_row()
                 .items_center()
-                .justify_between()
                 .child(
                     text(label)
                         .text_size(px(13.0))
@@ -414,11 +412,6 @@ pub fn nav_item(
                                 theme().sidebar_foreground
                             }
                         }),
-                )
-                .child(
-                    text(shortcut)
-                        .text_size(px(11.0))
-                        .text_color(move || theme().muted_foreground),
                 ),
         )
 }

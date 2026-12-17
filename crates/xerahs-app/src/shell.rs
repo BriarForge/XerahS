@@ -91,7 +91,6 @@ fn sidebar() -> impl IntoElement {
                     ui::nav_item(
                         route.id(),
                         route.label(),
-                        route.shortcut(),
                         move || nav::current() == route,
                         move || nav::go(route),
                     )
@@ -104,7 +103,6 @@ fn active_page() -> impl IntoElement {
         .flex_1()
         .child(when(move || nav::current() == Route::Capture, pages::capture_page))
         .child(when(move || nav::current() == Route::Editor, pages::editor_page))
-        .child(when(move || nav::current() == Route::History, pages::history_page))
         .child(when(move || nav::current() == Route::Workflows, pages::workflows_page))
         .child(when(
             move || nav::current() == Route::Destinations,
