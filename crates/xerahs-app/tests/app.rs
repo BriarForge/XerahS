@@ -157,3 +157,42 @@ fn mobile_viewport_and_ocr_tools_work_cleanly() {
     app.press("id:tools-run-ocr").unwrap();
     app.wait_for("XerahS OCR headless text").unwrap();
 }
+
+#[test]
+fn multi_instance_destinations_and_file_routing_flow() {
+    let mut app = Headless::start(desktop_config()).unwrap();
+    app.wait_for("XerahS").unwrap();
+
+    app.press("id:nav-destinations").unwrap();
+    app.wait_for("Built-In Uploaders (Zero Plugin DLLs)").unwrap();
+
+    // Create a second built-in Amazon S3 instance (no DLL plugins needed)
+    app.press("id:add-s3-instance").unwrap();
+    app.wait_for("Created built-in S3 instance 'Amazon S3 #2'").unwrap();
+
+    // Rename the second S3 instance and customize its prefix for Text uploads
+    app.clear("id:dest-name-amazon-s3-2").unwrap();
+    app.type_text("id:dest-name-amazon-s3-2", "S3 Text").unwrap();
+    app.clear("id:dest-prefix-amazon-s3-2").unwrap();
+    app.type_text("id:dest-prefix-amazon-s3-2", "ShareX/text/%y-%mo")
+        .unwrap();
+
+    // Route Text category to "S3 Text" by cycling: Default -> img.fish -> Amazon S3 -> S3 Text
+    app.press("id:route-cat-text").unwrap();
+    app.press("id:route-cat-text").unwrap();
+    app.press("id:route-cat-text").unwrap();
+    app.wait_for("Route Text → S3 Text").unwrap();
+
+    // Verify live route tester resolves notes.md -> Category Text -> S3 Text
+    app.clear("id:route-preview-input").unwrap();
+    app.type_text("id:route-preview-input", "notes.md").unwrap();
+    app.wait_for("Category Text → S3 Text  (s3.amazonaws.com [ShareX/text/%y-%mo])")
+        .unwrap();
+
+    // Add a direct extension override for .md -> img.fish and verify it beats the category route
+    app.type_text("id:route-ext-input", "md").unwrap();
+    app.press("id:route-ext-add").unwrap();
+    app.wait_for("Added extension route .md → img.fish").unwrap();
+    app.wait_for("Extension .md → img.fish  (https://img.fish/up)")
+        .unwrap();
+}

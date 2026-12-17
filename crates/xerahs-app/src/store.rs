@@ -16,7 +16,7 @@ use xerahs_core::{
         AnnotationTool, AppCommand, CaptureEvent, CaptureKind, CaptureLifecycle,
         CaptureSettingKey, EditorSaveState, PatternValidation, SettingsTab, UndoBannerState,
     },
-    uploads::{HistoryEntry, HistoryStore, UploadDestination},
+    uploads::{ExtensionRoute, FileCategory, HistoryEntry, HistoryStore, RoutingTable, UploadDestination},
     workflows::Workflow,
 };
 
@@ -84,6 +84,31 @@ fn settings_config_path() -> Option<PathBuf> {
 
 fn destinations_config_path() -> Option<PathBuf> {
     Some(config_dir()?.join("destinations.json"))
+}
+
+fn routing_config_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("routing.json"))
+}
+
+fn load_persisted_routing() -> RoutingTable {
+    let Some(path) = routing_config_path() else {
+        return RoutingTable::default();
+    };
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(table) = serde_json::from_str::<RoutingTable>(&raw) {
+            return table;
+        }
+    }
+    RoutingTable::default()
+}
+
+fn persist_routing(table: &RoutingTable) {
+    let Some(path) = routing_config_path() else {
+        return;
+    };
+    if let Err(err) = write_private_json_atomic(&path, table) {
+        log::warn!("failed to persist routing to {}: {err}", path.display());
+    }
 }
 
 fn history_config_path() -> Option<PathBuf> {
@@ -573,6 +598,10 @@ pub struct AppStoreState {
     pub history: HistoryStore,
     pub undo_banner: UndoBannerState,
     pub destinations: Vec<UploadDestination>,
+    pub routing: RoutingTable,
+    pub route_ext_draft: String,
+    pub route_ext_target: String,
+    pub route_preview_input: String,
     pub last_pipeline: Option<PipelineOutput>,
     pub status_override: Option<String>,
     pub search_query: String,
@@ -610,6 +639,10 @@ impl Default for AppStoreState {
             history,
             undo_banner: UndoBannerState::Hidden,
             destinations: load_persisted_destinations(),
+            routing: load_persisted_routing(),
+            route_ext_draft: String::new(),
+            route_ext_target: String::new(),
+            route_preview_input: "capture.png".to_owned(),
             last_pipeline: None,
             status_override: None,
             search_query: String::new(),
@@ -1085,18 +1118,20 @@ fn finalize_captured_frame(
             }
         }
         if want_upload {
-            let remote_dest = s
-                .destinations
-                .iter()
-                .find(|d| d.is_default && d.enabled && d.kind != "filesystem")
-                .or_else(|| {
-                    s.destinations
-                        .iter()
-                        .find(|d| d.enabled && d.kind != "filesystem")
-                })
-                .cloned();
-            if let Some(dest) = remote_dest {
-                upload_job = Some((dest, fname.clone(), w, h, rgba.clone(), want_copy_url));
+            match s.routing.resolve(&fname, &s.destinations) {
+                Ok(res) => {
+                    upload_job = Some((
+                        res.destination.clone(),
+                        fname.clone(),
+                        w,
+                        h,
+                        rgba.clone(),
+                        want_copy_url,
+                    ));
+                }
+                Err(err) => {
+                    s.status_override = Some(format!("Upload routing blocked: {err}"));
+                }
             }
         }
 
@@ -1415,37 +1450,32 @@ pub fn run_ocr_on_canvas() {
 }
 
 pub fn editor_upload_image() {
-    let (w, h, rgba, dest, copy_url) = state().with_untracked(|s| {
-        let dest = s
-            .destinations
-            .iter()
-            .find(|d| d.is_default && d.enabled && d.kind != "filesystem")
-            .or_else(|| {
-                s.destinations
-                    .iter()
-                    .find(|d| d.enabled && d.kind != "filesystem")
-            })
-            .cloned();
+    let fname = format!("xerahs-{}.png", Local::now().format("%Y%m%dT%H%M%S"));
+    let (w, h, rgba, resolved, copy_url) = state().with_untracked(|s| {
+        let resolved = s
+            .routing
+            .resolve(&fname, &s.destinations)
+            .map(|r| (r.destination.clone(), r.matched_rule));
         (
             s.canvas_width,
             s.canvas_height,
             s.canvas_rgba.clone(),
-            dest,
+            resolved,
             s.settings.copy_url_after_upload,
         )
     });
-    let Some(dest) = dest else {
-        state().update(|s| {
-            s.status_override = Some(
-                "No remote uploader configured — import or enable img.fish / Amazon S3 in Destinations".to_owned(),
-            );
-        });
-        return;
+    let (dest, matched_rule) = match resolved {
+        Ok(pair) => pair,
+        Err(err) => {
+            state().update(|s| {
+                s.status_override = Some(err);
+            });
+            return;
+        }
     };
     let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) else {
         return;
     };
-    let fname = format!("xerahs-{}.png", Local::now().format("%Y%m%dT%H%M%S"));
     match xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png) {
         Ok(url) => {
             if copy_url {
@@ -1459,9 +1489,9 @@ pub fn editor_upload_image() {
                 }
                 hist_snap = Some(s.history.clone());
                 s.status_override = Some(if copy_url {
-                    format!("Uploaded to {} → {url} (URL copied)", dest.name)
+                    format!("Uploaded ({matched_rule}) → {url} (URL copied)")
                 } else {
-                    format!("Uploaded to {} → {url}", dest.name)
+                    format!("Uploaded ({matched_rule}) → {url}")
                 });
             });
             if let Some(h) = hist_snap {
@@ -2050,6 +2080,326 @@ pub fn set_default_destination(id: &str) {
     persist_destinations(&snap);
 }
 
+fn next_unique_dest_id(destinations: &[UploadDestination], base: &str) -> String {
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{base}-{n}");
+        if !destinations.iter().any(|d| d.id == candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Adds a new independent built-in Amazon S3 instance (cloning credentials/bucket if one already exists).
+pub fn add_s3_instance() {
+    let mut snap = Vec::new();
+    state().update(|s| {
+        let s3_count = s.destinations.iter().filter(|d| d.kind == "s3").count() + 1;
+        let new_id = next_unique_dest_id(&s.destinations, "amazon-s3");
+        let new_name = format!("Amazon S3 #{s3_count}");
+        let prefix = format!("ShareX/instance-{s3_count}/%y-%mo");
+        let inst = if let Some(existing) = s.destinations.iter().find(|d| d.kind == "s3") {
+            existing.duplicate_instance(new_id.clone(), new_name.clone(), Some(prefix))
+        } else {
+            UploadDestination::new_s3_instance(new_id.clone(), new_name.clone(), prefix)
+        };
+        s.destinations.push(inst);
+        s.status_override = Some(format!("Created built-in S3 instance '{new_name}'"));
+        snap = s.destinations.clone();
+    });
+    persist_destinations(&snap);
+}
+
+/// Adds a new independent built-in img.fish instance (cloning API key if one already exists).
+pub fn add_imgfish_instance() {
+    let mut snap = Vec::new();
+    state().update(|s| {
+        let count = s.destinations.iter().filter(|d| d.kind == "imgfish").count() + 1;
+        let new_id = next_unique_dest_id(&s.destinations, "imgfish");
+        let new_name = format!("img.fish #{count}");
+        let inst = if let Some(existing) = s.destinations.iter().find(|d| d.kind == "imgfish") {
+            existing.duplicate_instance(new_id.clone(), new_name.clone(), None)
+        } else {
+            UploadDestination::new_imgfish_instance(new_id.clone(), new_name.clone())
+        };
+        s.destinations.push(inst);
+        s.status_override = Some(format!("Created built-in img.fish instance '{new_name}'"));
+        snap = s.destinations.clone();
+    });
+    persist_destinations(&snap);
+}
+
+/// Duplicates any existing destination instance with its settings/credentials intact.
+pub fn duplicate_destination(id: &str) {
+    let mut snap = Vec::new();
+    state().update(|s| {
+        let Some(orig) = s.destinations.iter().find(|d| d.id == id).cloned() else {
+            return;
+        };
+        let new_id = next_unique_dest_id(&s.destinations, &orig.id);
+        let new_name = format!("{} (Copy)", orig.name);
+        let copy = orig.duplicate_instance(new_id.clone(), new_name.clone(), None);
+        s.destinations.push(copy);
+        s.status_override = Some(format!("Duplicated '{}' → '{new_name}'", orig.name));
+        snap = s.destinations.clone();
+    });
+    if !snap.is_empty() {
+        persist_destinations(&snap);
+    }
+}
+
+pub fn toggle_destination_enabled(id: &str) {
+    let mut snap = Vec::new();
+    state().update(|s| {
+        if let Some(d) = s.destinations.iter_mut().find(|d| d.id == id) {
+            d.enabled = !d.enabled;
+            let state_str = if d.enabled { "enabled" } else { "disabled" };
+            s.status_override = Some(format!("Destination '{}' {state_str}", d.name));
+        }
+        snap = s.destinations.clone();
+    });
+    persist_destinations(&snap);
+}
+
+pub fn rename_destination(id: &str, name: String) {
+    let mut snap = Vec::new();
+    state().update(|s| {
+        if let Some(d) = s.destinations.iter_mut().find(|d| d.id == id) {
+            d.name = name;
+        }
+        snap = s.destinations.clone();
+    });
+    persist_destinations(&snap);
+}
+
+pub fn destination_name(id: &str) -> String {
+    state().with(|s| {
+        s.destinations
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| d.name.clone())
+            .unwrap_or_else(|| id.to_owned())
+    })
+}
+
+pub fn destination_s3_prefix(id: &str) -> String {
+    state().with(|s| {
+        s.destinations
+            .iter()
+            .find(|d| d.id == id)
+            .and_then(|d| d.amazon_s3.as_ref())
+            .map(|cfg| cfg.object_prefix.clone())
+            .unwrap_or_default()
+    })
+}
+
+pub fn set_destination_s3_prefix(id: &str, prefix: String) {
+    let mut snap = Vec::new();
+    state().update(|s| {
+        if let Some(d) = s.destinations.iter_mut().find(|d| d.id == id) {
+            if let Some(ref mut cfg) = d.amazon_s3 {
+                cfg.object_prefix = prefix;
+                d.refresh_endpoint_summary();
+            }
+        }
+        snap = s.destinations.clone();
+    });
+    persist_destinations(&snap);
+}
+
+pub fn remove_destination(id: &str) {
+    let mut snap = None;
+    state().update(|s| {
+        if s.destinations.len() <= 1 {
+            s.status_override = Some("Cannot remove the last remaining destination".to_owned());
+            return;
+        }
+        let refs = s.routing.references_destination(id);
+        if !refs.is_empty() {
+            s.status_override = Some(format!(
+                "Cannot remove '{id}': still referenced by routing rules ({})",
+                refs.join(", ")
+            ));
+            return;
+        }
+        let before = s.destinations.len();
+        s.destinations.retain(|d| d.id != id);
+        if s.destinations.len() < before {
+            s.status_override = Some(format!("Removed destination instance '{id}'"));
+            snap = Some(s.destinations.clone());
+        }
+    });
+    if let Some(list) = snap {
+        persist_destinations(&list);
+    }
+}
+
+// File Routing Rules
+pub fn category_route_label(cat: FileCategory) -> SharedString {
+    state().with(|s| match s.routing.category_routes.get(&cat) {
+        None => "Default".into(),
+        Some(target_id) => s
+            .destinations
+            .iter()
+            .find(|d| d.id == *target_id)
+            .map(|d| d.name.clone().into())
+            .unwrap_or_else(|| format!("Missing ({target_id})").into()),
+    })
+}
+
+pub fn cycle_category_route(cat: FileCategory) {
+    let mut snap = RoutingTable::default();
+    state().update(|s| {
+        let remotes: Vec<(String, String)> = s
+            .destinations
+            .iter()
+            .filter(|d| d.kind != "filesystem")
+            .map(|d| (d.id.clone(), d.name.clone()))
+            .collect();
+        let current = s.routing.category_routes.get(&cat).cloned();
+        let next = match current {
+            None => remotes.first().cloned(),
+            Some(ref cur_id) => {
+                if let Some(pos) = remotes.iter().position(|(id, _)| id == cur_id) {
+                    remotes.get(pos + 1).cloned()
+                } else {
+                    remotes.first().cloned()
+                }
+            }
+        };
+        let label = next
+            .as_ref()
+            .map(|(_, name)| name.clone())
+            .unwrap_or_else(|| "Default".to_owned());
+        s.routing
+            .set_category_route(cat, next.map(|(id, _)| id));
+        s.status_override = Some(format!("Route {} → {label}", cat.label()));
+        snap = s.routing.clone();
+    });
+    persist_routing(&snap);
+}
+
+pub fn extension_overrides() -> Vec<ExtensionRoute> {
+    state().with(|s| s.routing.extension_overrides.clone())
+}
+
+pub fn route_ext_draft() -> String {
+    state().with(|s| s.route_ext_draft.clone())
+}
+
+pub fn set_route_ext_draft(v: String) {
+    state().update(|s| s.route_ext_draft = v);
+}
+
+pub fn route_ext_target_label() -> SharedString {
+    state().with(|s| {
+        let target_id = if s.route_ext_target.is_empty() {
+            s.destinations
+                .iter()
+                .find(|d| d.kind != "filesystem")
+                .map(|d| d.id.as_str())
+        } else {
+            Some(s.route_ext_target.as_str())
+        };
+        target_id
+            .and_then(|id| s.destinations.iter().find(|d| d.id == id))
+            .map(|d| d.name.clone().into())
+            .unwrap_or_else(|| "Select Instance".into())
+    })
+}
+
+pub fn cycle_route_ext_target() {
+    state().update(|s| {
+        let remotes: Vec<String> = s
+            .destinations
+            .iter()
+            .filter(|d| d.kind != "filesystem")
+            .map(|d| d.id.clone())
+            .collect();
+        if remotes.is_empty() {
+            return;
+        }
+        let next = if let Some(pos) = remotes.iter().position(|id| id == &s.route_ext_target) {
+            remotes[(pos + 1) % remotes.len()].clone()
+        } else if remotes.len() > 1 {
+            remotes[1].clone()
+        } else {
+            remotes[0].clone()
+        };
+        s.route_ext_target = next;
+    });
+}
+
+pub fn add_extension_override_draft() {
+    let mut snap = None;
+    state().update(|s| {
+        let ext_raw = s.route_ext_draft.clone();
+        let target_id = if s.route_ext_target.is_empty() {
+            s.destinations
+                .iter()
+                .find(|d| d.kind != "filesystem")
+                .map(|d| d.id.clone())
+                .unwrap_or_default()
+        } else {
+            s.route_ext_target.clone()
+        };
+        match s.routing.set_extension_override(&ext_raw, target_id.clone()) {
+            Ok(ext) => {
+                let target_name = s
+                    .destinations
+                    .iter()
+                    .find(|d| d.id == target_id)
+                    .map(|d| d.name.clone())
+                    .unwrap_or(target_id);
+                s.route_ext_draft.clear();
+                s.status_override = Some(format!("Added extension route .{ext} → {target_name}"));
+                snap = Some(s.routing.clone());
+            }
+            Err(err) => {
+                s.status_override = Some(err);
+            }
+        }
+    });
+    if let Some(table) = snap {
+        persist_routing(&table);
+    }
+}
+
+pub fn remove_extension_override(ext: &str) {
+    let mut snap = None;
+    state().update(|s| {
+        if s.routing.remove_extension_override(ext) {
+            s.status_override = Some(format!("Removed extension route .{ext}"));
+            snap = Some(s.routing.clone());
+        }
+    });
+    if let Some(table) = snap {
+        persist_routing(&table);
+    }
+}
+
+pub fn route_preview_input() -> String {
+    state().with(|s| s.route_preview_input.clone())
+}
+
+pub fn set_route_preview_input(v: String) {
+    state().update(|s| s.route_preview_input = v);
+}
+
+pub fn route_preview_summary() -> SharedString {
+    state().with(|s| {
+        let name = s.route_preview_input.trim();
+        if name.is_empty() {
+            return "Type a filename (e.g. shot.png, notes.md, backup.tar.gz)".into();
+        }
+        match s.routing.resolve(name, &s.destinations) {
+            Ok(res) => format!("{}  ({})", res.matched_rule, res.destination.endpoint).into(),
+            Err(err) => format!("Blocked: {err}").into(),
+        }
+    })
+}
+
 pub fn sxcu_draft() -> String {
     state().with(|s| s.sxcu_draft.clone())
 }
@@ -2124,11 +2474,7 @@ pub fn import_sharex_uploaders() {
             let mut summary = Vec::new();
             state().update(|s| {
                 if let Some(s3) = imported.amazon_s3 {
-                    let ep_desc = if s3.use_custom_cname && !s3.custom_domain.is_empty() {
-                        format!("{} → https://{}", s3.bucket, s3.custom_domain)
-                    } else {
-                        format!("{} ({})", s3.bucket, s3.endpoint)
-                    };
+                    let ep_desc = UploadDestination::s3_endpoint_summary(&s3);
                     if let Some(d) = s.destinations.iter_mut().find(|d| d.id == "amazon-s3") {
                         d.endpoint = ep_desc;
                         d.enabled = true;
@@ -2149,11 +2495,7 @@ pub fn import_sharex_uploaders() {
                     summary.push("Amazon S3");
                 }
                 if let Some(imf) = imported.img_fish {
-                    let desc = if imf.api_key.is_empty() {
-                        format!("https://img.fish/up (len {})", imf.file_id_length)
-                    } else {
-                        format!("https://img.fish/up (API key set, len {})", imf.file_id_length)
-                    };
+                    let desc = UploadDestination::imgfish_endpoint_summary(&imf);
                     if let Some(d) = s.destinations.iter_mut().find(|d| d.id == "imgfish") {
                         d.endpoint = desc;
                         d.enabled = true;

@@ -440,6 +440,100 @@ pub struct UploadDestination {
 }
 
 impl UploadDestination {
+    pub fn s3_endpoint_summary(cfg: &AmazonS3Config) -> String {
+        let base = if cfg.use_custom_cname && !cfg.custom_domain.trim().is_empty() {
+            format!("{} → https://{}", cfg.bucket, cfg.custom_domain.trim())
+        } else if !cfg.bucket.trim().is_empty() {
+            format!("{} ({})", cfg.bucket, cfg.endpoint)
+        } else {
+            cfg.endpoint.clone()
+        };
+        let prefix = cfg.object_prefix.trim();
+        if prefix.is_empty() {
+            base
+        } else {
+            format!("{base} [{prefix}]")
+        }
+    }
+
+    pub fn imgfish_endpoint_summary(cfg: &ImgFishConfig) -> String {
+        if cfg.api_key.trim().is_empty() {
+            format!("https://img.fish/up (len {})", cfg.file_id_length)
+        } else {
+            format!(
+                "https://img.fish/up (API key set, len {})",
+                cfg.file_id_length
+            )
+        }
+    }
+
+    pub fn refresh_endpoint_summary(&mut self) {
+        if let Some(ref s3) = self.amazon_s3 {
+            self.endpoint = Self::s3_endpoint_summary(s3);
+        } else if let Some(ref imf) = self.img_fish {
+            self.endpoint = Self::imgfish_endpoint_summary(imf);
+        } else if let Some(ref sxcu) = self.sxcu {
+            self.endpoint = sxcu.request_url.clone();
+        }
+    }
+
+    /// Creates a new independent Amazon S3 destination instance (built-in, zero DLLs).
+    pub fn new_s3_instance(id: String, name: String, object_prefix: String) -> Self {
+        let cfg = AmazonS3Config {
+            object_prefix,
+            ..AmazonS3Config::default()
+        };
+        let endpoint = Self::s3_endpoint_summary(&cfg);
+        Self {
+            id,
+            name,
+            kind: "s3".to_owned(),
+            endpoint,
+            enabled: true,
+            is_default: false,
+            sxcu: None,
+            amazon_s3: Some(cfg),
+            img_fish: None,
+        }
+    }
+
+    /// Creates a new independent img.fish destination instance (built-in, zero DLLs).
+    pub fn new_imgfish_instance(id: String, name: String) -> Self {
+        let cfg = ImgFishConfig::default();
+        let endpoint = Self::imgfish_endpoint_summary(&cfg);
+        Self {
+            id,
+            name,
+            kind: "imgfish".to_owned(),
+            endpoint,
+            enabled: true,
+            is_default: false,
+            sxcu: None,
+            amazon_s3: None,
+            img_fish: Some(cfg),
+        }
+    }
+
+    /// Duplicates an existing destination instance (cloning credentials/settings) with a new ID,
+    /// name, and optional S3 `object_prefix` override (e.g. separate prefixes for images vs text).
+    pub fn duplicate_instance(
+        &self,
+        new_id: String,
+        new_name: String,
+        object_prefix_override: Option<String>,
+    ) -> Self {
+        let mut copy = self.clone();
+        copy.id = new_id;
+        copy.name = new_name;
+        copy.is_default = false;
+        copy.enabled = true;
+        if let (Some(prefix), Some(s3)) = (object_prefix_override, &mut copy.amazon_s3) {
+            s3.object_prefix = prefix;
+        }
+        copy.refresh_endpoint_summary();
+        copy
+    }
+
     pub fn defaults() -> Vec<Self> {
         vec![
             Self {
@@ -476,6 +570,310 @@ impl UploadDestination {
                 img_fish: None,
             },
         ]
+    }
+}
+
+/// Premade, non-overlapping file categories for deterministic upload routing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FileCategory {
+    Images,
+    Videos,
+    Audio,
+    Text,
+    Documents,
+    Archives,
+    OtherFiles,
+}
+
+impl FileCategory {
+    pub const ALL: [Self; 7] = [
+        Self::Images,
+        Self::Videos,
+        Self::Audio,
+        Self::Text,
+        Self::Documents,
+        Self::Archives,
+        Self::OtherFiles,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Images => "Images",
+            Self::Videos => "Videos",
+            Self::Audio => "Audio",
+            Self::Text => "Text",
+            Self::Documents => "Documents",
+            Self::Archives => "Archives",
+            Self::OtherFiles => "Other Files",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Images => "images",
+            Self::Videos => "videos",
+            Self::Audio => "audio",
+            Self::Text => "text",
+            Self::Documents => "documents",
+            Self::Archives => "archives",
+            Self::OtherFiles => "other",
+        }
+    }
+
+    pub fn sample_extensions(self) -> &'static str {
+        match self {
+            Self::Images => "png, jpg, webp, gif, svg, avif",
+            Self::Videos => "mp4, mkv, webm, mov, ogv",
+            Self::Audio => "mp3, wav, flac, ogg, opus",
+            Self::Text => "txt, md, json, yaml, rs, log",
+            Self::Documents => "pdf, docx, xlsx, pptx, epub",
+            Self::Archives => "zip, 7z, tar.gz, tar.zst, rar",
+            Self::OtherFiles => "Everything else",
+        }
+    }
+}
+
+/// Normalizes a user-entered file extension (`".TAR.GZ "` -> `"tar.gz"`).
+pub fn normalize_extension(raw: &str) -> String {
+    raw.trim().trim_start_matches('.').to_ascii_lowercase()
+}
+
+/// Extracts candidate extensions from a filename or path, longest-first
+/// (e.g. `"backup.tar.gz"` -> `["tar.gz", "gz"]`).
+pub fn extract_extensions_longest_first(filename: &str) -> Vec<String> {
+    let base = std::path::Path::new(filename)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(filename)
+        .trim();
+    let trimmed = base.trim_start_matches('.');
+    let mut parts: Vec<&str> = trimmed.split('.').collect();
+    if parts.len() < 2 {
+        return Vec::new();
+    }
+    parts.remove(0);
+    let mut out = Vec::new();
+    if parts.len() >= 2 {
+        let compound = format!(
+            "{}.{}",
+            parts[parts.len() - 2].to_ascii_lowercase(),
+            parts[parts.len() - 1].to_ascii_lowercase()
+        );
+        if !compound.starts_with('.') && !compound.ends_with('.') {
+            out.push(compound);
+        }
+    }
+    if let Some(last) = parts.last() {
+        let single = last.to_ascii_lowercase();
+        if !single.is_empty() {
+            out.push(single);
+        }
+    }
+    out
+}
+
+/// Classifies a filename into its matched extension and non-overlapping [`FileCategory`].
+pub fn classify_file(filename: &str) -> (Option<String>, FileCategory) {
+    let exts = extract_extensions_longest_first(filename);
+    for ext in &exts {
+        let cat = match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tiff" | "tif" | "ico" | "svg"
+            | "avif" | "heic" | "heif" | "jxl" | "psd" | "raw" | "cr2" | "nef" | "arw" => {
+                Some(FileCategory::Images)
+            }
+            "mp4" | "mkv" | "webm" | "mov" | "avi" | "wmv" | "flv" | "m4v" | "mpg" | "mpeg"
+            | "3gp" | "ogv" | "mts" | "m2ts" => Some(FileCategory::Videos),
+            "mp3" | "wav" | "flac" | "ogg" | "opus" | "aac" | "m4a" | "wma" | "aiff" | "aif"
+            | "mid" | "midi" => Some(FileCategory::Audio),
+            "txt" | "md" | "markdown" | "log" | "json" | "jsonc" | "yaml" | "yml" | "toml"
+            | "xml" | "csv" | "tsv" | "ini" | "cfg" | "conf" | "env" | "rs" | "py" | "js"
+            | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "cs" | "java" | "go" | "rb"
+            | "php" | "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "sql" | "html" | "htm"
+            | "css" | "scss" | "less" | "diff" | "patch" => Some(FileCategory::Text),
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp"
+            | "rtf" | "epub" | "pages" | "numbers" | "key" => Some(FileCategory::Documents),
+            "tar.gz" | "tar.xz" | "tar.bz2" | "tar.zst" | "zip" | "7z" | "rar" | "tar" | "gz"
+            | "bz2" | "xz" | "zst" | "tgz" | "tbz2" | "txz" | "iso" | "dmg" | "deb" | "rpm"
+            | "appimage" => Some(FileCategory::Archives),
+            _ => None,
+        };
+        if let Some(c) = cat {
+            return (Some(ext.clone()), c);
+        }
+    }
+    (exts.last().cloned(), FileCategory::OtherFiles)
+}
+
+/// Direct extension-to-destination override (beats category routes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionRoute {
+    pub extension: String,
+    pub destination_id: String,
+}
+
+/// Result of resolving a filename through [`RoutingTable`].
+#[derive(Debug, Clone)]
+pub struct RouteResolution<'a> {
+    pub destination: &'a UploadDestination,
+    pub category: FileCategory,
+    pub matched_rule: String,
+}
+
+/// Deterministic file routing rules mapping extensions and categories to named destination instances.
+///
+/// Precedence:
+/// 1. Direct extension override (longest matching extension wins, e.g. `tar.gz` before `gz`).
+/// 2. Category route (`Images`, `Videos`, `Audio`, `Text`, `Documents`, `Archives`, `OtherFiles`).
+/// 3. Default enabled remote destination (or first enabled remote destination).
+///
+/// Fail-closed safety: if an explicit extension or category rule points to a missing or disabled
+/// destination instance, resolution returns `Err` instead of silently uploading to another host.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutingTable {
+    #[serde(default)]
+    pub category_routes: BTreeMap<FileCategory, String>,
+    #[serde(default)]
+    pub extension_overrides: Vec<ExtensionRoute>,
+}
+
+impl RoutingTable {
+    pub fn set_category_route(&mut self, cat: FileCategory, dest_id: Option<String>) {
+        match dest_id {
+            Some(id) if !id.trim().is_empty() => {
+                self.category_routes.insert(cat, id);
+            }
+            _ => {
+                self.category_routes.remove(&cat);
+            }
+        }
+    }
+
+    pub fn set_extension_override(
+        &mut self,
+        raw_ext: &str,
+        dest_id: String,
+    ) -> Result<String, String> {
+        let ext = normalize_extension(raw_ext);
+        if ext.is_empty() || ext.contains('/') || ext.contains('\\') || ext.contains(' ') {
+            return Err("Enter a valid extension such as md, png, or tar.gz".to_owned());
+        }
+        if dest_id.trim().is_empty() {
+            return Err("Select a target destination instance".to_owned());
+        }
+        self.extension_overrides.retain(|r| r.extension != ext);
+        self.extension_overrides.push(ExtensionRoute {
+            extension: ext.clone(),
+            destination_id: dest_id,
+        });
+        self.extension_overrides.sort_by(|a, b| {
+            b.extension
+                .len()
+                .cmp(&a.extension.len())
+                .then_with(|| a.extension.cmp(&b.extension))
+        });
+        Ok(ext)
+    }
+
+    pub fn remove_extension_override(&mut self, raw_ext: &str) -> bool {
+        let ext = normalize_extension(raw_ext);
+        let before = self.extension_overrides.len();
+        self.extension_overrides.retain(|r| r.extension != ext);
+        self.extension_overrides.len() < before
+    }
+
+    pub fn references_destination(&self, dest_id: &str) -> Vec<String> {
+        let mut refs = Vec::new();
+        for (cat, target) in &self.category_routes {
+            if target == dest_id {
+                refs.push(format!("Category {}", cat.label()));
+            }
+        }
+        for ov in &self.extension_overrides {
+            if ov.destination_id == dest_id {
+                refs.push(format!(".{}", ov.extension));
+            }
+        }
+        refs
+    }
+
+    pub fn resolve<'a>(
+        &self,
+        filename: &str,
+        destinations: &'a [UploadDestination],
+    ) -> Result<RouteResolution<'a>, String> {
+        let (_matched_ext, category) = classify_file(filename);
+        let candidates = extract_extensions_longest_first(filename);
+
+        // 1. Direct extension override (longest match first)
+        for ext in &candidates {
+            if let Some(ov) = self.extension_overrides.iter().find(|r| r.extension == *ext) {
+                let dest = destinations
+                    .iter()
+                    .find(|d| d.id == ov.destination_id)
+                    .ok_or_else(|| {
+                        format!(
+                            "Route for .{ext} points to missing destination '{}'",
+                            ov.destination_id
+                        )
+                    })?;
+                if !dest.enabled {
+                    return Err(format!(
+                        "Route for .{ext} points to disabled destination '{}'",
+                        dest.name
+                    ));
+                }
+                return Ok(RouteResolution {
+                    destination: dest,
+                    category,
+                    matched_rule: format!("Extension .{ext} → {}", dest.name),
+                });
+            }
+        }
+
+        // 2. Category route
+        if let Some(dest_id) = self.category_routes.get(&category) {
+            let dest = destinations
+                .iter()
+                .find(|d| d.id == *dest_id)
+                .ok_or_else(|| {
+                    format!(
+                        "Category {} route points to missing destination '{dest_id}'",
+                        category.label()
+                    )
+                })?;
+            if !dest.enabled {
+                return Err(format!(
+                    "Category {} route points to disabled destination '{}'",
+                    category.label(),
+                    dest.name
+                ));
+            }
+            return Ok(RouteResolution {
+                destination: dest,
+                category,
+                matched_rule: format!("Category {} → {}", category.label(), dest.name),
+            });
+        }
+
+        // 3. Default enabled remote destination fallback
+        let fallback = destinations
+            .iter()
+            .find(|d| d.is_default && d.enabled && d.kind != "filesystem")
+            .or_else(|| {
+                destinations
+                    .iter()
+                    .find(|d| d.enabled && d.kind != "filesystem")
+            })
+            .ok_or_else(|| {
+                "No remote uploader configured — import or enable img.fish / Amazon S3 in Destinations"
+                    .to_owned()
+            })?;
+
+        Ok(RouteResolution {
+            destination: fallback,
+            category,
+            matched_rule: format!("Default ({}) → {}", category.label(), fallback.name),
+        })
     }
 }
 
@@ -574,5 +972,109 @@ mod tests {
             .headers
             .iter()
             .any(|(k, v)| k == "Authorization" && v.starts_with("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261217/ap-southeast-2/s3/aws4_request")));
+    }
+
+    #[test]
+    fn multi_instance_s3_and_file_routing_precedence() {
+        let mut s3_images = UploadDestination::new_s3_instance(
+            "s3-images".to_owned(),
+            "S3 Images".to_owned(),
+            "ShareX/images/%y-%mo".to_owned(),
+        );
+        if let Some(ref mut cfg) = s3_images.amazon_s3 {
+            cfg.bucket = "mike.getsharex.com".to_owned();
+            cfg.access_key_id = "AKIA".to_owned();
+            cfg.secret_access_key = "SECRET".to_owned();
+            cfg.use_custom_cname = true;
+            cfg.custom_domain = "mcored.com".to_owned();
+        }
+        s3_images.refresh_endpoint_summary();
+        s3_images.is_default = true;
+
+        // Duplicate S3 instance for Text with a separate prefix, inheriting credentials/bucket
+        let s3_text = s3_images.duplicate_instance(
+            "s3-text".to_owned(),
+            "S3 Text".to_owned(),
+            Some("ShareX/text/%y-%mo".to_owned()),
+        );
+        assert_eq!(s3_text.amazon_s3.as_ref().unwrap().bucket, "mike.getsharex.com");
+        assert_eq!(
+            s3_text.amazon_s3.as_ref().unwrap().object_prefix,
+            "ShareX/text/%y-%mo"
+        );
+        assert!(!s3_text.is_default);
+        assert!(s3_text.endpoint.contains("[ShareX/text/%y-%mo]"));
+
+        let imgfish = UploadDestination::new_imgfish_instance(
+            "imgfish-quick".to_owned(),
+            "img.fish Quick".to_owned(),
+        );
+        let destinations = vec![s3_images, s3_text, imgfish];
+
+        let mut routes = RoutingTable::default();
+        routes.set_category_route(FileCategory::Images, Some("s3-images".to_owned()));
+        routes.set_category_route(FileCategory::Text, Some("s3-text".to_owned()));
+        routes
+            .set_extension_override(".GIF", "imgfish-quick".to_owned())
+            .unwrap();
+        routes
+            .set_extension_override("gz", "s3-text".to_owned())
+            .unwrap();
+        routes
+            .set_extension_override("tar.gz", "imgfish-quick".to_owned())
+            .unwrap();
+
+        // Images -> S3 Images
+        let r_png = routes.resolve("shot.png", &destinations).unwrap();
+        assert_eq!(r_png.destination.id, "s3-images");
+        assert_eq!(r_png.category, FileCategory::Images);
+
+        // Text -> S3 Text
+        let r_md = routes.resolve("notes.md", &destinations).unwrap();
+        assert_eq!(r_md.destination.id, "s3-text");
+        assert_eq!(r_md.category, FileCategory::Text);
+
+        // Extension override (.gif) beats Images category
+        let r_gif = routes.resolve("anim.GIF", &destinations).unwrap();
+        assert_eq!(r_gif.destination.id, "imgfish-quick");
+        assert!(r_gif.matched_rule.contains("Extension .gif"));
+
+        // Longest compound extension (.tar.gz) beats .gz
+        let r_targz = routes.resolve("/tmp/backup.tar.gz", &destinations).unwrap();
+        assert_eq!(r_targz.destination.id, "imgfish-quick");
+        assert!(r_targz.matched_rule.contains("Extension .tar.gz"));
+
+        // Unrouted category falls back to default (s3-images)
+        let r_pdf = routes.resolve("spec.pdf", &destinations).unwrap();
+        assert_eq!(r_pdf.destination.id, "s3-images");
+        assert_eq!(r_pdf.category, FileCategory::Documents);
+    }
+
+    #[test]
+    fn routing_fails_closed_on_missing_or_disabled_target() {
+        let mut s3_text = UploadDestination::new_s3_instance(
+            "s3-text".to_owned(),
+            "S3 Text".to_owned(),
+            "ShareX/text".to_owned(),
+        );
+        s3_text.enabled = false;
+        let mut fallback =
+            UploadDestination::new_imgfish_instance("imgfish".to_owned(), "img.fish".to_owned());
+        fallback.is_default = true;
+        let destinations = vec![s3_text, fallback];
+
+        let mut routes = RoutingTable::default();
+        routes.set_category_route(FileCategory::Text, Some("s3-text".to_owned()));
+        routes
+            .set_extension_override("log", "deleted-instance".to_owned())
+            .unwrap();
+
+        // Disabled target must error, never silently redirect to imgfish
+        let err_disabled = routes.resolve("notes.txt", &destinations).unwrap_err();
+        assert!(err_disabled.contains("disabled"));
+
+        // Missing target must error, never silently redirect to imgfish
+        let err_missing = routes.resolve("app.log", &destinations).unwrap_err();
+        assert!(err_missing.contains("missing"));
     }
 }
