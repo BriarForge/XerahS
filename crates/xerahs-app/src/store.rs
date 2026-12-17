@@ -370,6 +370,8 @@ pub struct AppStoreState {
     pub tool_hash_input: String,
     pub tool_color_hex: String,
     pub sxcu_draft: String,
+    pub is_recording_screen: bool,
+    pub recording_output_path: Option<String>,
 }
 
 impl Default for AppStoreState {
@@ -404,6 +406,8 @@ impl Default for AppStoreState {
             tool_hash_input: "XerahS".to_owned(),
             tool_color_hex: "#3b82f6".to_owned(),
             sxcu_draft: String::new(),
+            is_recording_screen: false,
+            recording_output_path: None,
         }
     }
 }
@@ -631,6 +635,64 @@ pub fn set_capture_setting(key: CaptureSettingKey, value: bool) {
     });
     if let Some(cfg) = snapshot {
         persist_settings(&cfg);
+    }
+}
+
+pub fn is_recording_screen() -> bool {
+    state().with(|s| s.is_recording_screen)
+}
+
+pub fn toggle_screen_recording() {
+    let currently_recording = state().with_untracked(|s| s.is_recording_screen);
+    if currently_recording {
+        let saved = xerahs_platform::stop_screen_recording().ok().flatten();
+        let mut hist_snap = None;
+        state().update(|s| {
+            s.is_recording_screen = false;
+            let path_str = saved
+                .map(|p| p.display().to_string())
+                .or_else(|| s.recording_output_path.take())
+                .unwrap_or_else(|| "recording.mp4".to_owned());
+            let fname = std::path::Path::new(&path_str)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("recording.mp4")
+                .to_owned();
+            s.history.push(HistoryEntry {
+                id: format!("rec-{}", Local::now().timestamp()),
+                timestamp: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                filename: fname,
+                file_path: Some(path_str.clone()),
+                url: None,
+                width: 1920,
+                height: 1080,
+                kind: "Recording (MP4)".to_owned(),
+            });
+            hist_snap = Some(s.history.clone());
+            s.status_override = Some(format!("Saved screen recording → {path_str}"));
+        });
+        if let Some(h) = hist_snap {
+            persist_history(&h);
+        }
+    } else {
+        let out_path = state().with_untracked(|s| {
+            let folder = expand_tilde(&s.settings.save_folder);
+            folder.join(format!("xerahs-{}.mp4", Local::now().format("%Y%m%dT%H%M%S")))
+        });
+        match xerahs_platform::start_screen_recording(&out_path) {
+            Ok(()) => {
+                state().update(|s| {
+                    s.is_recording_screen = true;
+                    s.recording_output_path = Some(out_path.display().to_string());
+                    s.status_override = Some(format!("Recording screen → {}", out_path.display()));
+                });
+            }
+            Err(err) => {
+                state().update(|s| {
+                    s.status_override = Some(format!("Screen recording unavailable: {err}"));
+                });
+            }
+        }
     }
 }
 

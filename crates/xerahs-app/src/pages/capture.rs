@@ -31,6 +31,18 @@ pub fn capture_page() -> impl IntoElement {
                             .child(ui::command_secondary_btn(AppCommand::CaptureWindow, || {
                                 store::dispatch(AppCommand::CaptureWindow);
                             }))
+                            .child(ui::secondary_btn_reactive(
+                                "cmd-record-screen",
+                                "Toggle Screen Recording",
+                                || {
+                                    if store::is_recording_screen() {
+                                        "Stop Recording".into()
+                                    } else {
+                                        "Record (MP4)".into()
+                                    }
+                                },
+                                store::toggle_screen_recording,
+                            ))
                             .child(ui::command_secondary_btn(AppCommand::OpenEditor, || {
                                 store::dispatch(AppCommand::OpenEditor);
                             })),

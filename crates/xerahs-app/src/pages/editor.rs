@@ -159,7 +159,33 @@ pub fn editor_page() -> impl IntoElement {
                         }))
                         .child(ui::secondary_btn_id("canvas-flipv", "Flip V", None, || {
                             store::editor_flip_vertical();
-                        }))
+                        })),
+                ),
+        )
+        // Tertiary compact strip: Stroke / Step / Export Format + Zoom + live status badge
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .px_4()
+                .py_1()
+                .gap_2()
+                .bg(move || theme().background)
+                .border_b_1()
+                .border_color(move || theme().border)
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            text("Style:")
+                                .text_size(px(12.0))
+                                .text_color(move || theme().muted_foreground),
+                        )
                         .child(ui::tab_btn(
                             "stroke-2",
                             "2px",

@@ -105,3 +105,41 @@ fn workflow_hotkey_configuration_validates_and_runs_region_capture() {
     app.press("id:toggle-wf-capture-region").unwrap();
     app.wait_for("Workflow 'Capture Region' disabled").unwrap();
 }
+
+#[test]
+fn editor_tools_effects_sxcu_import_and_recording_flow() {
+    let mut app = Headless::start(desktop_config()).unwrap();
+    app.wait_for("XerahS").unwrap();
+
+    // Screen recording start/stop lifecycle
+    app.press("id:cmd-record-screen").unwrap();
+    app.wait_for("Stop Recording").unwrap();
+    app.press("id:cmd-record-screen").unwrap();
+    app.wait_for("Record (MP4)").unwrap();
+
+    // Editor: new tools, effects, canvas transforms, stroke/step/format controls
+    app.press("id:nav-editor").unwrap();
+    app.press("id:tool-ellipse").unwrap();
+    app.press("id:tool-spotlight").unwrap();
+    app.press("id:fx-contrast").unwrap();
+    app.wait_for("Applied effect: Contrast +32").unwrap();
+    app.press("id:fx-border").unwrap();
+    app.wait_for("Applied effect: Border 4px").unwrap();
+    app.press("id:canvas-rotate").unwrap();
+    app.wait_for("Rotated canvas 90° CW (200x320)").unwrap();
+    app.press("id:canvas-fliph").unwrap();
+    app.wait_for("Flipped canvas horizontally").unwrap();
+    app.press("id:fmt-webp").unwrap();
+    app.wait_for("Export format set to WEBP").unwrap();
+
+    // Destinations: import valid .sxcu JSON
+    app.press("id:nav-destinations").unwrap();
+    app.type_text(
+        "id:sxcu-import-input",
+        r#"{"Name":"ImgFish","RequestURL":"https://img.fish/api/upload","URL":"$json:data.url$"}"#,
+    )
+    .unwrap();
+    app.press("id:sxcu-import-btn").unwrap();
+    app.wait_for("Imported .sxcu uploader 'ImgFish'").unwrap();
+    app.wait_for("ImgFish").unwrap();
+}

@@ -175,6 +175,83 @@ pub fn upload_sxcu(
         .ok_or_else(|| PlatformError::Io("upload succeeded but URL template matched nothing".to_owned()))
 }
 
+use std::sync::Mutex;
+
+static ACTIVE_RECORDER: Mutex<Option<(std::process::Child, std::path::PathBuf)>> = Mutex::new(None);
+
+/// Starts a native screen recording to `output_path` (`wf-recorder` on Wayland,
+/// `screencapture -v` on macOS, `ffmpeg` on Windows).
+pub fn start_screen_recording(output_path: &std::path::Path) -> Result<(), PlatformError> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return Ok(());
+    }
+    if let Some(parent) = output_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut guard = ACTIVE_RECORDER.lock().unwrap();
+    if guard.is_some() {
+        return Err(PlatformError::Unavailable("recording already active".to_owned()));
+    }
+    #[cfg(target_os = "linux")]
+    let child = std::process::Command::new("wf-recorder")
+        .args(["-f"])
+        .arg(output_path)
+        .spawn()
+        .or_else(|_| {
+            std::process::Command::new("gpu-screen-recorder")
+                .args(["-w", "screen", "-f", "60", "-o"])
+                .arg(output_path)
+                .spawn()
+        })
+        .map_err(|e| PlatformError::Unavailable(format!("no Wayland recorder (wf-recorder): {e}")))?;
+
+    #[cfg(target_os = "macos")]
+    let child = std::process::Command::new("screencapture")
+        .args(["-v"])
+        .arg(output_path)
+        .spawn()
+        .map_err(|e| PlatformError::Unavailable(e.to_string()))?;
+
+    #[cfg(target_os = "windows")]
+    let child = std::process::Command::new("ffmpeg")
+        .args(["-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop"])
+        .arg(output_path)
+        .spawn()
+        .map_err(|e| PlatformError::Unavailable(e.to_string()))?;
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    return Err(PlatformError::Unavailable("unsupported target".to_owned()));
+
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    {
+        *guard = Some((child, output_path.to_path_buf()));
+        Ok(())
+    }
+}
+
+/// Stops the active screen recording and returns the saved file path.
+pub fn stop_screen_recording() -> Result<Option<std::path::PathBuf>, PlatformError> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return Ok(None);
+    }
+    let mut guard = ACTIVE_RECORDER.lock().unwrap();
+    let Some((mut child, path)) = guard.take() else {
+        return Ok(None);
+    };
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status();
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    Ok(Some(path))
+}
+
 /// Returns the active OS capture backend (or headless fallback in test environments).
 pub fn default_capture_backend() -> Box<dyn CaptureBackend> {
     if std::env::var_os("XERAHS_HEADLESS").is_none() {
