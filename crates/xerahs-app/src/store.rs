@@ -152,12 +152,41 @@ fn persist_destinations(list: &[UploadDestination]) {
     }
 }
 
+fn deduplicate_history_ids(history: &mut HistoryStore) -> bool {
+    let mut changed = false;
+    // Remove the synthetic welcome placeholder once real captures exist.
+    if history.entries.len() > 1 {
+        let before = history.entries.len();
+        history.entries.retain(|e| e.id != "seed-1");
+        if history.entries.len() != before {
+            changed = true;
+        }
+    }
+    let mut seen = std::collections::HashSet::with_capacity(history.entries.len());
+    for (idx, entry) in history.entries.iter_mut().enumerate() {
+        if entry.id.trim().is_empty() || !seen.insert(entry.id.clone()) {
+            let mut candidate = format!("{}-{}", entry.id, idx);
+            let mut salt = 1usize;
+            while !seen.insert(candidate.clone()) {
+                candidate = format!("{}-{}-{}", entry.id, idx, salt);
+                salt += 1;
+            }
+            entry.id = candidate;
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn load_persisted_history() -> HistoryStore {
     let Some(path) = history_config_path() else {
         return seed_history();
     };
     if let Ok(raw) = std::fs::read_to_string(&path) {
-        if let Ok(store) = serde_json::from_str::<HistoryStore>(&raw) {
+        if let Ok(mut store) = serde_json::from_str::<HistoryStore>(&raw) {
+            if deduplicate_history_ids(&mut store) {
+                persist_history(&store);
+            }
             return store;
         }
     }
@@ -1002,7 +1031,7 @@ pub fn toggle_screen_recording() {
                 .unwrap_or("recording.mp4")
                 .to_owned();
             s.history.push(HistoryEntry {
-                id: format!("rec-{}", Local::now().timestamp()),
+                id: format!("rec-{}", Local::now().timestamp_millis()),
                 timestamp: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
                 filename: fname,
                 file_path: Some(path_str.clone()),
@@ -1382,7 +1411,7 @@ fn finalize_captured_frame(
         s.editor = EditorSession::new(w, h);
 
         s.history.push(HistoryEntry {
-            id: format!("cap-{}", s.canvas_revision),
+            id: format!("cap-{}-{}", now.timestamp_millis(), s.canvas_revision),
             timestamp: now.format("%Y-%m-%d %H:%M:%S").to_string(),
             filename: fname.clone(),
             file_path: Some(saved_path_str),
@@ -3823,4 +3852,42 @@ fn find_file_recursive(dir: &std::path::Path, names: &[&str]) -> Option<PathBuf>
         }
     }
     None
+}
+
+#[cfg(test)]
+mod history_id_tests {
+    use super::*;
+
+    #[test]
+    fn deduplicate_history_ids_repairs_duplicate_cap_ids_and_drops_seed() {
+        let mut h = HistoryStore::new(50);
+        for name in ["a.png", "b.png", "c.png"] {
+            h.entries.push(HistoryEntry {
+                id: "cap-2".to_owned(),
+                timestamp: "2026-12-18 03:00:00".to_owned(),
+                filename: name.to_owned(),
+                file_path: None,
+                url: None,
+                destination: None,
+                width: 100,
+                height: 100,
+                kind: "Region".to_owned(),
+            });
+        }
+        h.entries.push(HistoryEntry {
+            id: "seed-1".to_owned(),
+            timestamp: "2026-12-17 08:00:00".to_owned(),
+            filename: "welcome.png".to_owned(),
+            file_path: None,
+            url: None,
+            destination: None,
+            width: 1920,
+            height: 1080,
+            kind: "Region".to_owned(),
+        });
+        assert!(deduplicate_history_ids(&mut h));
+        assert_eq!(h.entries.len(), 3);
+        let unique: std::collections::HashSet<_> = h.entries.iter().map(|e| &e.id).collect();
+        assert_eq!(unique.len(), 3);
+    }
 }
