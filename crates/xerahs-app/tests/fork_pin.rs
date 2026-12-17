@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-const EXPECTED_FORK_REV: &str = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf";
-const EXPECTED_VERSION_PREFIX: &str = "0.10.0+kovaforge.1";
+const EXPECTED_FORK_REV: &str = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457";
+const EXPECTED_VERSION_PREFIX: &str = "0.10.0+sharex.1";
 
 #[test]
 fn cargo_lock_pins_expected_nsh_fork_commit() {

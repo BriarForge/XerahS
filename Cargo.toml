@@ -9,19 +9,19 @@ members = [
 default-members = ["crates/xerahs-app"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 # Pinned ShareX/nsh fork (grow-together): exact commit hash, never a branch name.
-nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", features = ["svg"] }
-nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", default-features = false }
-nsh-engine = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", default-features = false }
-nsh-testing = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", default-features = false }
-nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", default-features = false, features = ["svg", "webp", "layer-shell", "net"] }
-nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", default-features = false }
-nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf", default-features = false }
+nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", features = ["svg"] }
+nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
+nsh-engine = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
+nsh-testing = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
+nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false, features = ["svg", "webp", "layer-shell", "net"] }
+nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
+nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
 
 # Internal workspace crates
 xerahs-core = { path = "crates/xerahs-core" }
@@ -39,11 +39,11 @@ getrandom = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 
 [patch.crates-io]
-nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-engine = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-macros = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-testing = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
+nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-engine = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-macros = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-testing = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }
+nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457" }

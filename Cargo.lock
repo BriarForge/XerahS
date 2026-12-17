@@ -1769,8 +1769,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-base"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "chrono",
  "html5ever",
@@ -1788,8 +1788,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -1828,8 +1828,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-engine"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "crossbeam-channel",
  "env_filter",
@@ -1847,8 +1847,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -1860,8 +1860,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-apple"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "block2",
  "cc",
@@ -1886,8 +1886,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-linux"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "crossbeam-channel",
  "gtk4",
@@ -1905,8 +1905,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-macos"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -1934,8 +1934,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-windows"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "crossbeam-channel",
  "image",
@@ -1954,8 +1954,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-testing"
-version = "0.10.0+kovaforge.1"
-source = "git+https://github.com/ShareX/nsh.git?rev=6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf#6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf"
+version = "0.10.0+sharex.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=5c8770d4717ff59a7bffcf3d12b271ef7d53a457#5c8770d4717ff59a7bffcf3d12b271ef7d53a457"
 dependencies = [
  "crossbeam-channel",
  "log",
@@ -3860,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "xerahs-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "env_logger",
@@ -3882,7 +3882,7 @@ dependencies = [
 
 [[package]]
 name = "xerahs-conformance-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3891,7 +3891,7 @@ dependencies = [
 
 [[package]]
 name = "xerahs-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "getrandom 0.3.4",
@@ -3902,7 +3902,7 @@ dependencies = [
 
 [[package]]
 name = "xerahs-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "image",
