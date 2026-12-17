@@ -3,9 +3,31 @@
   "description": "Linux edition profiles for CORE-033 to CORE-037. Status is supported (must pass Linux conformance before release), candidate (may be implemented; not release-blocking until promoted by the product owner), or retired. Toolkit entries marked proposed need product-owner confirmation under D-LIN-002 before the edition's first code.",
   "editions": [
     {
-      "id": "linux-qt",
+      "id": "linux-nsh",
       "status": "supported",
-      "role": "reference edition and fallback for any distribution without a distro-native edition",
+      "role": "unified Pure Rust Native Shell (NSH) reference edition for GNOME, KDE Plasma, and Hyprland/Omarchy",
+      "targets": [
+        { "distribution": "Omarchy", "versions": "current release" },
+        { "distribution": "Arch Linux with Hyprland", "versions": "rolling" },
+        { "distribution": "Ubuntu", "versions": "24.04 LTS and later LTS" },
+        { "distribution": "Fedora Workstation", "versions": "current release" }
+      ],
+      "desktops": ["Hyprland", "GNOME 46+", "KDE Plasma 6", "wlroots compositors"],
+      "display_server": "Wayland first; X11 documented fallback",
+      "toolkit": { "value": "Native Shell (NSH), Pure Rust, GTK 4 with Wayland layer-shell", "decision": "BXIP002" },
+      "mechanisms": {
+        "capture": "slurp/grim and hyprctl on Wayland/Hyprland, with xdg-desktop-portal Screenshot and ScreenCast",
+        "global_shortcuts": "GlobalShortcuts portal with automatic Hyprland global IPC binds (nsh-platform-linux)",
+        "notifications": "org.freedesktop.Notifications / notify-send",
+        "tray": "StatusNotifierItem (NSH desktop tray)",
+        "credentials": "Secret Service API / private 0600 atomic JSON"
+      },
+      "packaging": [".tar.gz", ".deb", ".rpm", "AUR"]
+    },
+    {
+      "id": "linux-qt",
+      "status": "retired",
+      "role": "superseded Qt 6 reference edition replaced by linux-nsh under BXIP002",
       "targets": [
         { "distribution": "Ubuntu", "versions": "24.04 LTS and later LTS" },
         { "distribution": "Fedora Workstation", "versions": "current release" },

@@ -7,16 +7,16 @@ open without blocking the start.
 
 ## Status by target
 
+Under [BXIP002](decisions/BXIP002-nsh-unified-native.md), all native targets ship from one Pure Rust **Native Shell (NSH)** workspace (`crates/xerahs-core`, `crates/xerahs-platform`, `crates/xerahs-app`, `crates/xerahs-conformance-adapter`) using native OS renderers (GTK 4 on Linux, AppKit on macOS, Win32/Direct2D on Windows, UIKit on iOS, Android Views on Android).
+
 | Target | Framework decision | Status |
 |---|---|---|
-| Windows | D-WIN-001: WinUI 3 with Win32/WinRT, C#, Windows 11 23H2+ | Ready to start |
-| macOS | D-MAC-001: SwiftUI with AppKit, Swift, macOS 14+ | Ready to start |
-| Linux `linux-qt` (reference edition) | D-LIN-001: Qt 6, C++17, Wayland first | Ready to start |
-| Linux `linux-gnome` (Ubuntu, Fedora Workstation) | D-LIN-002: GTK 4 with libadwaita, proposed | Ready once the product owner confirms the toolkit |
-| Linux `linux-kde` (Fedora KDE, Kubuntu) | D-LIN-002: Qt 6 with KDE Frameworks 6, proposed | Ready once the product owner confirms the toolkit |
-| Linux `linux-hyprland` (Omarchy, Arch with Hyprland) | D-LIN-002: Qt 6 with LayerShellQt, confirmed 2026-10-08 | Ready to start as a candidate edition |
-| Android | D-AND-001: Kotlin, Jetpack Compose, Android 10+ | Ready to start within `mobile-scope.json` |
-| iOS and iPadOS | D-IOS-001: Swift, SwiftUI with UIKit, iOS 17+ | Ready to start within `mobile-scope.json`; release blocked by the MOB-018 licensing review |
+| Linux `linux-nsh` (reference edition: GNOME, KDE, Hyprland/Omarchy) | BXIP002: Native Shell (NSH), Pure Rust, GTK 4 + Wayland `layer-shell` + `xdg-desktop-portal` + Hyprland IPC | Active — builds, runs, and passes 203/203 conformance vectors |
+| macOS `macos-nsh` | BXIP002: Native Shell (NSH), Pure Rust, AppKit (`nsh-platform-macos`) | Shared core & UI built; OS capture/clipboard/shell backend in `xerahs-platform/src/macos.rs` pending |
+| Windows `windows-nsh` | BXIP002: Native Shell (NSH), Pure Rust, Win32/D2D (`nsh-platform-windows`) | Shared core & UI built; OS capture/clipboard/shell backend in `xerahs-platform/src/windows.rs` pending |
+| Android `android-nsh` | BXIP002: Native Shell (NSH), Pure Rust, Android Views within `mobile-scope.json` | Shared core & mobile vectors (3/3) passing; Android host & platform bindings pending |
+| iOS and iPadOS `ios-nsh` | BXIP002: Native Shell (NSH), Pure Rust, UIKit within `mobile-scope.json` | Shared core & mobile vectors (3/3) passing; iOS host & MOB-018 licensing review pending |
+| Linux `linux-qt` (superseded) | D-LIN-001: Qt 6, C++17 | Retired — superseded by `linux-nsh` (BXIP002) |
 
 ## Start order
 
