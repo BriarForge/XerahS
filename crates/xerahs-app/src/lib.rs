@@ -4,6 +4,7 @@ mod nav;
 mod pages;
 mod shell;
 mod store;
+mod thumbs;
 mod ui;
 mod update_fx;
 
@@ -58,6 +59,7 @@ pub fn App() -> impl IntoElement {
         set_interval(std::time::Duration::from_millis(100), || {
             store::drain_pending_uploads();
             store::drain_pending_updates();
+            store::drain_pending_thumbs();
         });
         set_interval(std::time::Duration::from_millis(16), || {
             update_fx::tick();

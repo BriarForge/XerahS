@@ -680,6 +680,7 @@ pub struct AppStoreState {
     pub history: HistoryStore,
     pub history_view_mode: HistoryViewMode,
     pub history_filter: HistoryFilter,
+    pub history_limit: usize,
     pub selected_history_id: Option<String>,
     pub undo_banner: UndoBannerState,
     pub destinations: Vec<UploadDestination>,
@@ -728,6 +729,7 @@ impl Default for AppStoreState {
             history,
             history_view_mode: HistoryViewMode::Grid,
             history_filter: HistoryFilter::All,
+            history_limit: HISTORY_PAGE_SIZE,
             selected_history_id: None,
             undo_banner: UndoBannerState::Hidden,
             destinations: load_persisted_destinations(),
@@ -2228,12 +2230,44 @@ pub fn set_history_view_mode(mode: HistoryViewMode) {
     state().update(|s| s.history_view_mode = mode);
 }
 
+pub const HISTORY_PAGE_SIZE: usize = 50;
+
+#[derive(Clone, Default)]
+struct ThumbRevState(u64);
+
+pub fn thumb_rev() -> u64 {
+    global::<ThumbRevState>().with(|s| s.0)
+}
+
+pub fn drain_pending_thumbs() {
+    if crate::thumbs::take_dirty() {
+        global::<ThumbRevState>().update(|s| s.0 = s.0.wrapping_add(1));
+    }
+}
+
 pub fn history_filter() -> HistoryFilter {
     state().with(|s| s.history_filter)
 }
 
 pub fn set_history_filter(filter: HistoryFilter) {
-    state().update(|s| s.history_filter = filter);
+    state().update(|s| {
+        s.history_filter = filter;
+        s.history_limit = HISTORY_PAGE_SIZE;
+    });
+}
+
+pub fn load_more_history() {
+    let total = history_total_count();
+    state().update(|s| {
+        if s.history_limit < total {
+            s.history_limit = (s.history_limit + HISTORY_PAGE_SIZE).min(total);
+        }
+    });
+}
+
+pub fn history_has_more() -> bool {
+    let total = history_total_count();
+    state().with(|s| s.history_limit < total)
 }
 
 pub fn selected_history_id() -> Option<String> {
@@ -2285,92 +2319,115 @@ pub fn search_query() -> String {
     state().with(|s| s.search_query.clone())
 }
 
-pub fn history_entries() -> Vec<HistoryEntry> {
+fn history_matches(e: &HistoryEntry, filter: HistoryFilter, q: &str) -> bool {
+    let matches_filter = match filter {
+        HistoryFilter::All => true,
+        HistoryFilter::Images => {
+            let lower = e.filename.to_ascii_lowercase();
+            lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".webp")
+                || lower.ends_with(".gif")
+                || lower.ends_with(".bmp")
+        }
+        HistoryFilter::Videos => {
+            let lower = e.filename.to_ascii_lowercase();
+            lower.ends_with(".mp4")
+                || lower.ends_with(".mkv")
+                || lower.ends_with(".webm")
+                || lower.ends_with(".mov")
+        }
+        HistoryFilter::Uploaded => e.url.as_deref().is_some_and(|u| !u.is_empty()),
+    };
+    if !matches_filter {
+        return false;
+    }
+    if q.is_empty() {
+        return true;
+    }
+    e.filename.to_ascii_lowercase().contains(q)
+        || e.kind.to_ascii_lowercase().contains(q)
+        || e.url
+            .as_deref()
+            .is_some_and(|u| u.to_ascii_lowercase().contains(q))
+}
+
+pub fn history_total_count() -> usize {
     state().with(|s| {
         let q = s.search_query.trim().to_ascii_lowercase();
         let filter = s.history_filter;
         s.history
             .entries
             .iter()
-            .filter(|e| {
-                let matches_filter = match filter {
-                    HistoryFilter::All => true,
-                    HistoryFilter::Images => {
-                        let lower = e.filename.to_ascii_lowercase();
-                        lower.ends_with(".png")
-                            || lower.ends_with(".jpg")
-                            || lower.ends_with(".jpeg")
-                            || lower.ends_with(".webp")
-                            || lower.ends_with(".gif")
-                            || lower.ends_with(".bmp")
-                    }
-                    HistoryFilter::Videos => {
-                        let lower = e.filename.to_ascii_lowercase();
-                        lower.ends_with(".mp4")
-                            || lower.ends_with(".mkv")
-                            || lower.ends_with(".webm")
-                            || lower.ends_with(".mov")
-                    }
-                    HistoryFilter::Uploaded => e.url.as_deref().is_some_and(|u| !u.is_empty()),
-                };
-                if !matches_filter {
-                    return false;
-                }
-                if q.is_empty() {
-                    return true;
-                }
-                e.filename.to_ascii_lowercase().contains(&q)
-                    || e.kind.to_ascii_lowercase().contains(&q)
-                    || e.url
-                        .as_deref()
-                        .is_some_and(|u| u.to_ascii_lowercase().contains(&q))
-            })
+            .filter(|e| history_matches(e, filter, &q))
+            .count()
+    })
+}
+
+pub fn history_loaded_count() -> usize {
+    let total = history_total_count();
+    state().with(|s| total.min(s.history_limit.max(HISTORY_PAGE_SIZE)))
+}
+
+/// Returns the currently loaded page slice of matching history entries (`<= history_limit`,
+/// starting at 50 and growing in 50-item pages on infinite scroll).
+pub fn history_entries() -> Vec<HistoryEntry> {
+    state().with(|s| {
+        let q = s.search_query.trim().to_ascii_lowercase();
+        let filter = s.history_filter;
+        let limit = s.history_limit.max(HISTORY_PAGE_SIZE);
+        s.history
+            .entries
+            .iter()
+            .filter(|e| history_matches(e, filter, &q))
+            .take(limit)
             .cloned()
             .collect()
     })
 }
 
+/// Returns the `index`-th entry in the currently loaded history page.
+pub fn history_entry_at(index: usize) -> Option<HistoryEntry> {
+    state().with(|s| {
+        let q = s.search_query.trim().to_ascii_lowercase();
+        let filter = s.history_filter;
+        let limit = s.history_limit.max(HISTORY_PAGE_SIZE);
+        if index >= limit {
+            return None;
+        }
+        s.history
+            .entries
+            .iter()
+            .filter(|e| history_matches(e, filter, &q))
+            .nth(index)
+            .cloned()
+    })
+}
+
 pub fn history_count_label() -> SharedString {
-    let count = history_entries().len();
-    if count == 1 {
+    let total = history_total_count();
+    let loaded = history_loaded_count();
+    if loaded < total {
+        format!("{loaded} of {total} items").into()
+    } else if total == 1 {
         "1 item".into()
     } else {
-        format!("{count} items").into()
+        format!("{total} items").into()
     }
 }
 
-/// Decodes and caches a downscaled thumbnail (`<= 320px`) for a saved history file.
+/// Returns a cached downscaled thumbnail (`<= 320px`) or queues an off-thread LRU decode.
 pub fn history_thumbnail(file_path: Option<&str>) -> Option<ImageSrc> {
-    if std::env::var_os("XERAHS_HEADLESS").is_some() {
-        return None;
-    }
     let raw_path = file_path?;
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, Option<ImageSrc>>>,
-    > = std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(hit) = guard.get(raw_path) {
-            return hit.clone();
-        }
-    }
-    let expanded = expand_tilde(raw_path);
-    let loaded = image::open(&expanded).ok().map(|img| {
-        let thumb = img.thumbnail(320, 200).to_rgba8();
-        let (w, h) = thumb.dimensions();
-        ImageSrc::rgba(w, h, thumb.into_raw())
-    });
-    if let Ok(mut guard) = cache.lock() {
-        if guard.len() > 200 {
-            guard.clear();
-        }
-        guard.insert(raw_path.to_owned(), loaded.clone());
-    }
-    loaded
+    crate::thumbs::get_or_request(raw_path, expand_tilde(raw_path))
 }
 
 pub fn set_search_query(q: String) {
-    state().update(|s| s.search_query = q);
+    state().update(|s| {
+        s.search_query = q;
+        s.history_limit = HISTORY_PAGE_SIZE;
+    });
 }
 
 pub fn remove_history_entry(id: &str) {
