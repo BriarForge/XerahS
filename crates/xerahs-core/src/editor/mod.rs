@@ -86,6 +86,8 @@ pub enum AnnotationKind {
     Line { x0: f64, y0: f64, x1: f64, y1: f64 },
     Arrow { x0: f64, y0: f64, x1: f64, y1: f64 },
     Highlighter,
+    Text { x: f64, y: f64, content: String },
+    Spotlight,
     Step { cx: f64, cy: f64, number: i64 },
 }
 
@@ -293,6 +295,89 @@ impl EditorSession {
         true
     }
 
+    pub fn create_text(&mut self, x: f64, y: f64, content: String) -> bool {
+        if content.trim().is_empty() {
+            return false;
+        }
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        let w = (content.len() as f64 * 9.0).max(40.0);
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Text { x, y, content },
+            left: x,
+            top: y - 16.0,
+            right: x + w,
+            bottom: y + 8.0,
+            stroke_color: self.tool_stroke_color.clone(),
+            fill_color: self.tool_fill_color.clone(),
+            stroke_width: self.tool_stroke_width,
+            rotation_degrees: 0.0,
+            opacity: self.tool_opacity,
+        });
+        self.selected = vec![id];
+        true
+    }
+
+    pub fn create_spotlight(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
+        let left = start[0].min(end[0]);
+        let right = start[0].max(end[0]);
+        let top = start[1].min(end[1]);
+        let bottom = start[1].max(end[1]);
+        if (right - left) < 4.0 || (bottom - top) < 4.0 {
+            return false;
+        }
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Spotlight,
+            left,
+            top,
+            right,
+            bottom,
+            stroke_color: self.tool_stroke_color.clone(),
+            fill_color: "#000000".to_owned(),
+            stroke_width: 2.0,
+            rotation_degrees: 0.0,
+            opacity: 0.55,
+        });
+        self.selected = vec![id];
+        true
+    }
+
+    pub fn bring_selected_forward(&mut self) -> bool {
+        let Some(&sel) = self.selected.first() else {
+            return false;
+        };
+        let Some(pos) = self.annotations.iter().position(|a| a.id == sel) else {
+            return false;
+        };
+        if pos + 1 >= self.annotations.len() {
+            return false;
+        }
+        self.push_undo();
+        self.annotations.swap(pos, pos + 1);
+        true
+    }
+
+    pub fn send_selected_backward(&mut self) -> bool {
+        let Some(&sel) = self.selected.first() else {
+            return false;
+        };
+        let Some(pos) = self.annotations.iter().position(|a| a.id == sel) else {
+            return false;
+        };
+        if pos == 0 {
+            return false;
+        }
+        self.push_undo();
+        self.annotations.swap(pos, pos - 1);
+        true
+    }
+
     pub fn create_arrow(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
         let dx = end[0] - start[0];
         let dy = end[1] - start[1];
@@ -389,13 +474,18 @@ impl EditorSession {
             match &mut ann.kind {
                 AnnotationKind::Rectangle
                 | AnnotationKind::Ellipse
-                | AnnotationKind::Highlighter => {}
+                | AnnotationKind::Highlighter
+                | AnnotationKind::Spotlight => {}
                 AnnotationKind::Line { x0, y0, x1, y1 }
                 | AnnotationKind::Arrow { x0, y0, x1, y1 } => {
                     *x0 -= ox;
                     *y0 -= oy;
                     *x1 -= ox;
                     *y1 -= oy;
+                }
+                AnnotationKind::Text { x, y, .. } => {
+                    *x -= ox;
+                    *y -= oy;
                 }
                 AnnotationKind::Step { cx, cy, .. } => {
                     *cx -= ox;
@@ -425,13 +515,18 @@ impl EditorSession {
                 match &mut ann.kind {
                     AnnotationKind::Rectangle
                     | AnnotationKind::Ellipse
-                    | AnnotationKind::Highlighter => {}
+                    | AnnotationKind::Highlighter
+                    | AnnotationKind::Spotlight => {}
                     AnnotationKind::Line { x0, y0, x1, y1 }
                     | AnnotationKind::Arrow { x0, y0, x1, y1 } => {
                         *x0 += dx;
                         *y0 += dy;
                         *x1 += dx;
                         *y1 += dy;
+                    }
+                    AnnotationKind::Text { x, y, .. } => {
+                        *x += dx;
+                        *y += dy;
                     }
                     AnnotationKind::Step { cx, cy, .. } => {
                         *cx += dx;

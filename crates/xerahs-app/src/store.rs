@@ -356,6 +356,9 @@ pub struct AppStoreState {
     pub canvas_revision: u64,
     pub editor_zoom: f32,
     pub editor_viewport: (f32, f32),
+    pub editor_step_style: String,
+    pub editor_export_format: String,
+    pub editor_text_draft: String,
     pub drag_preview: Option<([f64; 2], [f64; 2])>,
     pub history: HistoryStore,
     pub undo_banner: UndoBannerState,
@@ -387,6 +390,9 @@ impl Default for AppStoreState {
             canvas_revision: 1,
             editor_zoom: 1.0,
             editor_viewport: (920.0, 600.0),
+            editor_step_style: "numeric".to_owned(),
+            editor_export_format: "png".to_owned(),
+            editor_text_draft: "Note".to_owned(),
             drag_preview: None,
             history,
             undo_banner: UndoBannerState::Hidden,
@@ -822,6 +828,67 @@ pub fn editor_flip_vertical() {
     });
 }
 
+pub fn editor_step_style() -> String {
+    state().with(|s| s.editor_step_style.clone())
+}
+
+pub fn set_editor_step_style(style: &str) {
+    state().update(|s| {
+        s.editor_step_style = style.to_owned();
+        s.status_override = Some(format!("Step style set to {style}"));
+    });
+}
+
+pub fn editor_export_format() -> String {
+    state().with(|s| s.editor_export_format.clone())
+}
+
+pub fn set_editor_export_format(fmt: &str) {
+    state().update(|s| {
+        s.editor_export_format = fmt.to_owned();
+        s.status_override = Some(format!("Export format set to {}", fmt.to_uppercase()));
+    });
+}
+
+pub fn editor_stroke_width() -> f64 {
+    state().with(|s| s.editor.tool_stroke_width)
+}
+
+pub fn set_editor_stroke_width(w: f64) {
+    state().update(|s| {
+        s.editor.set_stroke_width(w);
+        s.status_override = Some(format!("Stroke width set to {w:.0}px"));
+    });
+}
+
+pub fn editor_delete_selected() {
+    state().update(|s| {
+        if !s.editor.selected.is_empty() {
+            s.editor.delete_selection();
+            s.canvas_revision += 1;
+            s.status_override = Some("Deleted selected annotation".to_owned());
+        }
+    });
+}
+
+pub fn editor_bring_forward() {
+    state().update(|s| {
+        if s.editor.bring_selected_forward() {
+            s.canvas_revision += 1;
+            s.status_override = Some("Brought annotation forward".to_owned());
+        }
+    });
+}
+
+pub fn editor_send_backward() {
+    state().update(|s| {
+        if s.editor.send_selected_backward() {
+            s.canvas_revision += 1;
+            s.status_override = Some("Sent annotation backward".to_owned());
+        }
+    });
+}
+
 pub fn editor_copy_image() {
     let (w, h, rgba) = state().with_untracked(|s| {
         (s.canvas_width, s.canvas_height, s.canvas_rgba.clone())
@@ -918,6 +985,15 @@ pub fn editor_pointer_down(local_x: f32, local_y: f32) {
             let n = s.editor.create_step(ix, iy);
             s.canvas_revision += 1;
             s.status_override = Some(format!("Placed Step #{n}"));
+            s.drag_preview = None;
+            return;
+        }
+        if s.active_tool == AnnotationTool::Text {
+            let label = s.editor_text_draft.clone();
+            if s.editor.create_text(ix, iy, label.clone()) {
+                s.canvas_revision += 1;
+                s.status_override = Some(format!("Placed Text '{label}'"));
+            }
             s.drag_preview = None;
             return;
         }
@@ -1029,6 +1105,16 @@ pub fn editor_pointer_up(local_x: f32, local_y: f32) {
                     ));
                 }
             }
+            AnnotationTool::Text => {}
+            AnnotationTool::Spotlight => {
+                if s.editor.create_spotlight(start, end) {
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!(
+                        "Added Spotlight annotation #{} in editor",
+                        s.editor.annotations.len()
+                    ));
+                }
+            }
             AnnotationTool::Step => {}
             AnnotationTool::Blur => {
                 let rect = [
@@ -1124,10 +1210,36 @@ pub fn editor_apply_effect(effect: ImageEffectKind, label: &str) {
 }
 
 pub fn editor_mark_saved() {
+    let mut save_job: Option<(PathBuf, u32, u32, Vec<u8>, String, String)> = None;
     state().update(|s| {
         s.editor.mark_saved();
+        if std::env::var_os("XERAHS_HEADLESS").is_none() {
+            let ext = s.editor_export_format.clone();
+            let stem = format!("xerahs-edited-{}", Local::now().format("%Y%m%dT%H%M%S"));
+            let folder = expand_tilde(&s.settings.save_folder);
+            let img_path = folder.join(format!("{stem}.{ext}"));
+            let xann_json = serde_json::to_string_pretty(&s.editor.annotations).unwrap_or_default();
+            save_job = Some((
+                img_path,
+                s.canvas_width,
+                s.canvas_height,
+                s.canvas_rgba.clone(),
+                ext,
+                xann_json,
+            ));
+        }
         s.status_override = Some("Saved raster image and .xann annotation sidecar".to_owned());
     });
+    if let Some((img_path, w, h, rgba, ext, xann_json)) = save_job {
+        if let Ok(encoded) = xerahs_platform::encode_image_rgba(w, h, &rgba, &ext) {
+            if let Some(parent) = img_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&img_path, &encoded);
+            let sidecar_path = img_path.with_extension("xann");
+            let _ = std::fs::write(&sidecar_path, xann_json);
+        }
+    }
 }
 
 /// Cached `ImageSrc` + viewport + zoom + vector annotations + drag preview for O(1) NSH `Canvas` redraws.

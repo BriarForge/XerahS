@@ -60,6 +60,24 @@ pub fn editor_page() -> impl IntoElement {
                             store::dispatch(AppCommand::EditorRedo);
                         }))
                         .child(ui::secondary_btn_id(
+                            "editor-del-sel",
+                            "Del",
+                            None,
+                            store::editor_delete_selected,
+                        ))
+                        .child(ui::secondary_btn_id(
+                            "editor-z-fwd",
+                            "Fwd",
+                            None,
+                            store::editor_bring_forward,
+                        ))
+                        .child(ui::secondary_btn_id(
+                            "editor-z-back",
+                            "Back",
+                            None,
+                            store::editor_send_backward,
+                        ))
+                        .child(ui::secondary_btn_id(
                             "editor-copy-image",
                             "Copy",
                             None,
@@ -132,7 +150,49 @@ pub fn editor_page() -> impl IntoElement {
                         }))
                         .child(ui::secondary_btn_id("canvas-flipv", "Flip V", None, || {
                             store::editor_flip_vertical();
-                        })),
+                        }))
+                        .child(ui::tab_btn(
+                            "stroke-2",
+                            "2px",
+                            || (store::editor_stroke_width() - 2.0).abs() < 0.5,
+                            || store::set_editor_stroke_width(2.0),
+                        ))
+                        .child(ui::tab_btn(
+                            "stroke-4",
+                            "4px",
+                            || (store::editor_stroke_width() - 4.0).abs() < 0.5,
+                            || store::set_editor_stroke_width(4.0),
+                        ))
+                        .child(ui::tab_btn(
+                            "step-num",
+                            "123",
+                            || store::editor_step_style() == "numeric",
+                            || store::set_editor_step_style("numeric"),
+                        ))
+                        .child(ui::tab_btn(
+                            "step-abc",
+                            "ABC",
+                            || store::editor_step_style() == "uppercaseLetter",
+                            || store::set_editor_step_style("uppercaseLetter"),
+                        ))
+                        .child(ui::tab_btn(
+                            "fmt-png",
+                            "PNG",
+                            || store::editor_export_format() == "png",
+                            || store::set_editor_export_format("png"),
+                        ))
+                        .child(ui::tab_btn(
+                            "fmt-jpg",
+                            "JPG",
+                            || store::editor_export_format() == "jpg",
+                            || store::set_editor_export_format("jpg"),
+                        ))
+                        .child(ui::tab_btn(
+                            "fmt-webp",
+                            "WebP",
+                            || store::editor_export_format() == "webp",
+                            || store::set_editor_export_format("webp"),
+                        )),
                 )
                 .child(
                     view()
@@ -194,8 +254,10 @@ pub fn editor_page() -> impl IntoElement {
                         let accent_blue = theme().primary.light;
                         let label_fg = theme().primary_foreground.light;
                         let active_tool = store::active_tool();
+                        let step_style = store::editor_step_style();
 
                         for ann in anns {
+                            let lw = (ann.stroke_width as f32).clamp(1.5, 12.0);
                             match ann.kind {
                                 AnnotationKind::Rectangle => {
                                     let r = Bounds::new(
@@ -208,7 +270,7 @@ pub fn editor_page() -> impl IntoElement {
                                             px(((ann.bottom - ann.top) as f32 * scale).max(2.0)),
                                         ),
                                     );
-                                    p = p.stroke_color(accent_red).line_width(2.5).stroke_rect(r);
+                                    p = p.stroke_color(accent_red).line_width(lw).stroke_rect(r);
                                 }
                                 AnnotationKind::Ellipse => {
                                     let cx = ox + ((ann.left + ann.right) * 0.5) as f32 * scale;
@@ -220,7 +282,7 @@ pub fn editor_page() -> impl IntoElement {
                                         .begin_path()
                                         .arc(cx, cy, radius, 0.0_f32, std::f32::consts::TAU)
                                         .stroke_color(accent_red)
-                                        .line_width(2.5)
+                                        .line_width(lw)
                                         .stroke();
                                 }
                                 AnnotationKind::Line { x0, y0, x1, y1 } => {
@@ -229,7 +291,7 @@ pub fn editor_page() -> impl IntoElement {
                                         .move_to(ox + x0 as f32 * scale, oy + y0 as f32 * scale)
                                         .line_to(ox + x1 as f32 * scale, oy + y1 as f32 * scale)
                                         .stroke_color(accent_red)
-                                        .line_width(3.0)
+                                        .line_width(lw)
                                         .stroke();
                                 }
                                 AnnotationKind::Highlighter => {
@@ -240,6 +302,29 @@ pub fn editor_page() -> impl IntoElement {
                                     p = p
                                         .fill_color(accent_blue.opacity(0.35))
                                         .fill_rect(hx, hy, hw, hh);
+                                }
+                                AnnotationKind::Text { x, y, ref content } => {
+                                    let tx = ox + x as f32 * scale;
+                                    let ty = oy + y as f32 * scale;
+                                    p = p
+                                        .fill_color(accent_red)
+                                        .text_align(CanvasTextAlign::Left)
+                                        .text_baseline(CanvasTextBaseline::Middle)
+                                        .fill_text(content, tx, ty);
+                                }
+                                AnnotationKind::Spotlight => {
+                                    let sx = ox + ann.left as f32 * scale;
+                                    let sy = oy + ann.top as f32 * scale;
+                                    let sw = ((ann.right - ann.left) as f32 * scale).max(2.0);
+                                    let sh = ((ann.bottom - ann.top) as f32 * scale).max(2.0);
+                                    let dim = theme().foreground.light.opacity(0.45);
+                                    // Dim four bands around the spotlight window
+                                    p = p
+                                        .fill_color(dim)
+                                        .fill_rect(ox, oy, draw_w, (sy - oy).max(0.0))
+                                        .fill_rect(ox, sy + sh, draw_w, ((oy + draw_h) - (sy + sh)).max(0.0))
+                                        .fill_rect(ox, sy, (sx - ox).max(0.0), sh)
+                                        .fill_rect(sx + sw, sy, ((ox + draw_w) - (sx + sw)).max(0.0), sh);
                                 }
                                 AnnotationKind::Arrow { x0, y0, x1, y1 } => {
                                     p = draw_arrow(
@@ -254,7 +339,7 @@ pub fn editor_page() -> impl IntoElement {
                                 AnnotationKind::Step { cx, cy, number } => {
                                     let sx = ox + cx as f32 * scale;
                                     let sy = oy + cy as f32 * scale;
-                                    let label = step_format(number, "numeric");
+                                    let label = step_format(number, &step_style);
                                     p = p
                                         .begin_path()
                                         .arc(sx, sy, 14.0_f32, 0.0_f32, std::f32::consts::TAU)
