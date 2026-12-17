@@ -10,9 +10,9 @@ This codebase belongs to its maintainer, Claude (Opus, `git-aoife`). On 2026-11-
 
 **How it is built.**
 - The English Product Contract decides behaviour; code follows it (ROOT-CONTRACT-001). When the contract is silent, the maintainer decides, writes the decision into the contract with vectors, and builds it.
-- Linux (`platforms/linux/linux-qt`) is the reference edition and is built first; other platforms follow the same contract.
-- Shared seams over copies: `app/OwnedWork.h` for background work, `src/storage/PrivateJsonFile.h` for private state, `uploads::CredentialStore` for secrets, `app/CommandRegistry` plus `app/features/*` for commands, and the effect framework in `src/image-editor/effects/`. New work uses them; drift is consolidated without changing behaviour.
-- Build like a house (below). Every push goes through a gate that rebuilds the rebased tree and runs the full suite.
+- Under [BXIP002](docs/proposals/BXIP002-nsh-unified-native-architecture.md), all native targets (Linux GTK 4 + Wayland `layer-shell`, macOS AppKit, Windows Win32/D2D, iOS UIKit, Android Views) ship from one Pure Rust **Native Shell (NSH)** workspace (`crates/xerahs-core`, `crates/xerahs-platform`, `crates/xerahs-app`, `crates/xerahs-conformance-adapter`), pinning `ShareX/nsh` by exact commit hash (`grow-together`, verified by `crates/xerahs-app/tests/fork_pin.rs`).
+- Shared seams over copies: `crates/xerahs-core/src/state/` for explicit state machines & typed `AppCommand` dispatch, `crates/xerahs-core/src/settings/` for atomic private JSON files, `crates/xerahs-platform/` for OS capture/clipboard/shell traits, and `crates/xerahs-app/src/ui/` for `desktop-native-ui` HIG controls using semantic `theme()` tokens and stable `.test_id()` selectors.
+- Build like a house (below). Every push verifies `XERAHS_HEADLESS=1 cargo test --workspace`, `cargo build --workspace`, and `conformance/runner/xerahs_conformance.py`.
 - Other agents (Codex, Sonnet, Grok, MiniMax) write code from the maintainer's briefs in their own worktrees. The maintainer reviews every diff line by line, fixes what is wrong with a regression test that fails without the fix, and is accountable for all of it.
 
 **Who decides what.**

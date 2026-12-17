@@ -1,14 +1,9 @@
-# Linux
+# Linux (Unified NSH Architecture)
 
-[Implementation progress and desktop overview percentages](PROGRESS.md).
+The legacy C++/Qt prototype (`platforms/linux/linux-qt/`) has been superseded by the unified **Pure Rust Native Shell (NSH)** workspace under [BXIP002](../../docs/proposals/BXIP002-nsh-unified-native-architecture.md).
 
-Native Linux application. Started: the `linux-qt` reference edition lives in [`linux-qt/`](linux-qt/README.md), and its ImageEditor module in [`linux-qt/src/image-editor/`](linux-qt/src/image-editor/README.md).
-
-Pilot default (D-LIN-001): Qt 6 (dynamically linked), C++17, Wayland first, X11 fallback. GNOME 46+ and KDE Plasma 6 first-class.
-
-Editions (D-LIN-002, `CORE-033` to `CORE-037`): `linux-qt` is the supported
-reference edition. Distro-native candidate editions, `linux-gnome` (Ubuntu,
-Fedora Workstation), `linux-kde` (Fedora KDE, Kubuntu), and `linux-hyprland`
-(Omarchy, Arch with Hyprland), are profiled in
-[`linux-editions.json`](../../product-contract/capabilities/CORE-PLATFORM-001/linux-editions.json)
-and live under `platforms/linux/<edition>/` when started.
+- **Linux native UI backend**: GTK 4 + Pango + Wayland `zwlr_layer_shell_v1` (`nsh-platform-linux` with `layer-shell` feature from pinned `ShareX/nsh`).
+- **Linux system integration**: [crates/xerahs-platform/src/linux.rs](../../crates/xerahs-platform/src/linux.rs) (`hyprctl`, `grim`, `wl-copy`, `xdg-open`, `notify-send`).
+- **Run**: `cargo run -p xerahs-app`
+- **Test**: `XERAHS_HEADLESS=1 cargo test --workspace`
+- **Conformance**: `python3 conformance/runner/xerahs_conformance.py --adapter <adapter> --platform linux --edition nsh` (203/203 passing).
