@@ -519,6 +519,102 @@ pub fn set_filename_pattern(pattern: String) {
     }
 }
 
+pub fn set_save_folder(folder: String) {
+    let mut snapshot = None;
+    state().update(|s| {
+        s.settings.save_folder = folder;
+        snapshot = Some(s.settings.clone());
+    });
+    if let Some(cfg) = snapshot {
+        persist_settings(&cfg);
+    }
+}
+
+/// Explicit user-triggered migration from Avalonia XerahS (`~/.config/XerahS/`)
+/// with automatic pre-migration backup (`ROOT-IDENTITY-001`, `COMPATIBILITY-CATALOG-001`).
+pub fn migrate_legacy_avalonia_settings() {
+    let Some(cfg_dir) = config_dir() else {
+        state().update(|s| {
+            s.status_override = Some("Migration skipped in headless test mode".to_owned());
+        });
+        return;
+    };
+    let backup_path = cfg_dir.join("settings.pre-migration.bak.json");
+    let current = state().with_untracked(|s| s.settings.clone());
+    if let Err(err) = write_private_json_atomic(&backup_path, &current) {
+        state().update(|s| {
+            s.status_override = Some(format!("Migration aborted (backup failed): {err}"));
+        });
+        return;
+    }
+
+    let legacy_dir = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".config").join("XerahS"))
+        .unwrap_or_else(|| PathBuf::from("/nonexistent"));
+    let legacy_cfg = legacy_dir.join("ApplicationConfig.json");
+    if let Ok(raw) = std::fs::read_to_string(&legacy_cfg) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let mut updated = current.clone();
+            if let Some(pat) = val
+                .get("NameFormatPattern")
+                .or_else(|| val.get("FilenamePattern"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                updated.filename_pattern = pat.to_owned();
+            }
+            if let Some(folder) = val
+                .get("CustomScreenshotsPath")
+                .or_else(|| val.get("SaveFolder"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                updated.save_folder = folder.to_owned();
+            }
+            persist_settings(&updated);
+            state().update(|s| {
+                s.settings = updated;
+                s.status_override = Some(format!(
+                    "Migrated Avalonia settings from {} (backup saved for rollback)",
+                    legacy_cfg.display()
+                ));
+            });
+            return;
+        }
+    }
+    state().update(|s| {
+        s.status_override = Some(format!(
+            "No legacy Avalonia config found at {} (current settings backed up)",
+            legacy_cfg.display()
+        ));
+    });
+}
+
+/// Restores pre-migration settings snapshot (`ROOT-IDENTITY-001` rollback guarantee).
+pub fn rollback_migrated_settings() {
+    let Some(cfg_dir) = config_dir() else {
+        return;
+    };
+    let backup_path = cfg_dir.join("settings.pre-migration.bak.json");
+    match std::fs::read_to_string(&backup_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ApplicationSettings>(&raw).ok())
+    {
+        Some(restored) => {
+            persist_settings(&restored);
+            state().update(|s| {
+                s.settings = restored;
+                s.status_override = Some("Rolled back settings to pre-migration snapshot".to_owned());
+            });
+        }
+        None => {
+            state().update(|s| {
+                s.status_override = Some("No pre-migration backup snapshot found".to_owned());
+            });
+        }
+    }
+}
+
 pub fn set_capture_setting(key: CaptureSettingKey, value: bool) {
     let mut snapshot = None;
     state().update(|s| {

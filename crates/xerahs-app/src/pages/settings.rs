@@ -32,33 +32,101 @@ pub fn settings_page() -> impl IntoElement {
             .child(when(
                 || store::settings_tab() == SettingsTab::General,
                 || {
-                    ui::card()
-                        .child(ui::section_title("Filename Generation (FILENAME-GENERATION-001)"))
-                        .child(ui::text_field(
-                            "settings-filename-pattern",
-                            "Pattern e.g. %y%mo%dT%h%mi_%ra{10}",
-                            || store::settings().filename_pattern,
-                            |v| store::set_filename_pattern(v.to_owned()),
-                        ))
+                    view()
+                        .gap_4()
                         .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
+                            ui::card()
+                                .child(ui::section_title("Filename Generation (FILENAME-GENERATION-001)"))
+                                .child(ui::text_field(
+                                    "settings-filename-pattern",
+                                    "Pattern e.g. %y%mo%dT%h%mi_%ra{10}",
+                                    || store::settings().filename_pattern,
+                                    |v| store::set_filename_pattern(v.to_owned()),
+                                ))
                                 .child(
-                                    text("Live Preview:")
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            text("Live Preview:")
+                                                .text_size(px(12.0))
+                                                .text_color(move || theme().muted_foreground),
+                                        )
+                                        .child(
+                                            text(store::filename_preview)
+                                                .test_id("settings-pattern-preview")
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(move || match store::pattern_validation() {
+                                                    PatternValidation::Valid { .. } => theme().foreground,
+                                                    PatternValidation::Invalid { .. } => theme().destructive,
+                                                }),
+                                        ),
+                                )
+                                .child(ui::divider())
+                                .child(ui::section_title("Save Folder & Appearance (SETTINGS-CATALOG-001)"))
+                                .child(ui::text_field(
+                                    "settings-save-folder",
+                                    "~/Pictures/XerahS",
+                                    || store::settings().save_folder,
+                                    |v| store::set_save_folder(v.to_owned()),
+                                ))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            text("Theme:")
+                                                .text_size(px(12.0))
+                                                .text_color(move || theme().muted_foreground),
+                                        )
+                                        .child(ui::secondary_btn_id(
+                                            "theme-system",
+                                            "System",
+                                            None,
+                                            || set_color_scheme(Appearance::System),
+                                        ))
+                                        .child(ui::secondary_btn_id(
+                                            "theme-light",
+                                            "Light",
+                                            None,
+                                            || set_color_scheme(Appearance::Light),
+                                        ))
+                                        .child(ui::secondary_btn_id(
+                                            "theme-dark",
+                                            "Dark",
+                                            None,
+                                            || set_color_scheme(Appearance::Dark),
+                                        )),
+                                ),
+                        )
+                        .child(
+                            ui::card()
+                                .child(ui::section_title("Migration & Rollback (COMPATIBILITY-CATALOG-001)"))
+                                .child(
+                                    text("Explicitly import legacy Avalonia XerahS settings with an automatic backup snapshot for rollback.")
                                         .text_size(px(12.0))
                                         .text_color(move || theme().muted_foreground),
                                 )
                                 .child(
-                                    text(store::filename_preview)
-                                        .test_id("settings-pattern-preview")
-                                        .text_size(px(12.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(move || match store::pattern_validation() {
-                                            PatternValidation::Valid { .. } => theme().foreground,
-                                            PatternValidation::Invalid { .. } => theme().destructive,
-                                        }),
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(ui::primary_btn_id(
+                                            "settings-migrate-legacy",
+                                            "Migrate Legacy Settings",
+                                            None,
+                                            store::migrate_legacy_avalonia_settings,
+                                        ))
+                                        .child(ui::secondary_btn_id(
+                                            "settings-rollback-legacy",
+                                            "Rollback Migration",
+                                            None,
+                                            store::rollback_migrated_settings,
+                                        )),
                                 ),
                         )
                 },
