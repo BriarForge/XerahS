@@ -23,12 +23,43 @@ pub fn workflows_page() -> impl IntoElement {
                         Route::Workflows.label(),
                         Route::Workflows.subtitle(),
                     ))
-                    .child(ui::secondary_btn_id(
-                        "reset-default-workflows",
-                        "Reset Defaults",
-                        None,
-                        store::reset_default_workflows,
-                    )),
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(ui::secondary_btn_id(
+                                "add-wf-region",
+                                "+ Region",
+                                None,
+                                || {
+                                    store::add_custom_workflow(
+                                        "Custom Region",
+                                        "RectangleRegion",
+                                        vec!["save".to_owned(), "image-clipboard".to_owned()],
+                                    )
+                                },
+                            ))
+                            .child(ui::secondary_btn_id(
+                                "add-wf-window",
+                                "+ Window",
+                                None,
+                                || {
+                                    store::add_custom_workflow(
+                                        "Active Window",
+                                        "ActiveWindow",
+                                        vec!["save".to_owned(), "image-clipboard".to_owned()],
+                                    )
+                                },
+                            ))
+                            .child(ui::secondary_btn_id(
+                                "reset-default-workflows",
+                                "Reset Defaults",
+                                None,
+                                store::reset_default_workflows,
+                            )),
+                    ),
             )
             .child(
                 // Dedicated focusable key-capture target (same pattern as ShareX-Lite):

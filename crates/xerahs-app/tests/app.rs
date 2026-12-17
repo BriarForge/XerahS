@@ -51,7 +51,8 @@ fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
     app.wait_for("Configured Destinations").unwrap();
 
     app.press("id:nav-tools").unwrap();
-    app.wait_for("SHA-256 Hash Calculator").unwrap();
+    app.wait_for("SHA-256 & SHA-512 Hash Calculator").unwrap();
+    app.wait_for("Color Converter (Hex · RGB · HSL)").unwrap();
 
     // Tabbed Settings (General -> Capture -> Editor)
     app.press("id:nav-settings").unwrap();

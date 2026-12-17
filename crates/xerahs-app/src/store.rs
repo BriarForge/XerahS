@@ -298,6 +298,7 @@ pub struct AppStoreState {
     pub status_override: Option<String>,
     pub search_query: String,
     pub tool_hash_input: String,
+    pub tool_color_hex: String,
     pub sxcu_draft: String,
 }
 
@@ -338,6 +339,7 @@ impl Default for AppStoreState {
             status_override: None,
             search_query: String::new(),
             tool_hash_input: "XerahS".to_owned(),
+            tool_color_hex: "#3b82f6".to_owned(),
             sxcu_draft: String::new(),
         }
     }
@@ -1237,6 +1239,39 @@ pub fn reset_default_workflows() {
     persist_workflows(&defaults);
 }
 
+pub fn add_custom_workflow(name: &str, job: &str, after_capture: Vec<String>) {
+    let mut snapshot = Vec::new();
+    state().update(|s| {
+        let idx = s.workflows.len() + 1;
+        let id = format!("custom-{idx}-{}", job.to_ascii_lowercase());
+        s.workflows.push(Workflow {
+            id,
+            name: format!("{name} #{idx}"),
+            hotkey: String::new(),
+            job: job.to_owned(),
+            after_capture,
+            enabled: true,
+        });
+        s.status_override = Some(format!("Added workflow '{name} #{idx}'"));
+        snapshot = s.workflows.clone();
+    });
+    persist_workflows(&snapshot);
+}
+
+pub fn remove_workflow(id: &str) {
+    stop_recording_hotkey();
+    let mut snapshot = Vec::new();
+    state().update(|s| {
+        let before = s.workflows.len();
+        s.workflows.retain(|w| w.id != id);
+        if s.workflows.len() < before {
+            s.status_override = Some(format!("Removed workflow {id}"));
+        }
+        snapshot = s.workflows.clone();
+    });
+    persist_workflows(&snapshot);
+}
+
 pub fn destinations() -> Vec<UploadDestination> {
     state().with(|s| s.destinations.clone())
 }
@@ -1361,4 +1396,71 @@ pub fn tool_sha256_hex() -> SharedString {
         let digest = hasher.finalize();
         digest.iter().map(|b| format!("{b:02x}")).collect::<String>().into()
     })
+}
+
+pub fn tool_sha512_hex() -> SharedString {
+    use sha2::{Digest, Sha512};
+    state().with(|s| {
+        let mut hasher = Sha512::new();
+        hasher.update(s.tool_hash_input.as_bytes());
+        let digest = hasher.finalize();
+        digest.iter().map(|b| format!("{b:02x}")).collect::<String>().into()
+    })
+}
+
+pub fn tool_color_hex() -> String {
+    state().with(|s| s.tool_color_hex.clone())
+}
+
+pub fn set_tool_color_hex(v: String) {
+    state().update(|s| s.tool_color_hex = v);
+}
+
+pub fn tool_color_summary() -> SharedString {
+    state().with(|s| {
+        let raw = s.tool_color_hex.trim().trim_start_matches('#');
+        if raw.len() == 6 {
+            if let (Ok(r), Ok(g), Ok(b)) = (
+                u8::from_str_radix(&raw[0..2], 16),
+                u8::from_str_radix(&raw[2..4], 16),
+                u8::from_str_radix(&raw[4..6], 16),
+            ) {
+                let rf = r as f32 / 255.0;
+                let gf = g as f32 / 255.0;
+                let bf = b as f32 / 255.0;
+                let max = rf.max(gf).max(bf);
+                let min = rf.min(gf).min(bf);
+                let l = (max + min) * 0.5;
+                let d = max - min;
+                let (h, sat) = if d.abs() < 1e-6 {
+                    (0.0, 0.0)
+                } else {
+                    let sat = d / (1.0 - (2.0 * l - 1.0).abs());
+                    let h = if (max - rf).abs() < 1e-6 {
+                        60.0 * (((gf - bf) / d) % 6.0)
+                    } else if (max - gf).abs() < 1e-6 {
+                        60.0 * (((bf - rf) / d) + 2.0)
+                    } else {
+                        60.0 * (((rf - gf) / d) + 4.0)
+                    };
+                    (if h < 0.0 { h + 360.0 } else { h }, sat)
+                };
+                return format!(
+                    "RGB({r}, {g}, {b}) · HSL({:.0}°, {:.0}%, {:.0}%)",
+                    h,
+                    sat * 100.0,
+                    l * 100.0
+                )
+                .into();
+            }
+        }
+        "Enter a 6-digit hex color (e.g. #3b82f6)".into()
+    })
+}
+
+pub fn copy_text_with_status(label: &str, text: String) {
+    let _ = xerahs_platform::default_clipboard_backend().set_text(&text);
+    state().update(|s| {
+        s.status_override = Some(format!("Copied {label} to clipboard"));
+    });
 }
