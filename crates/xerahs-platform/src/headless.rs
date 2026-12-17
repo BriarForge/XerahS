@@ -1,7 +1,14 @@
 //! Deterministic headless platform backend for CI, unit tests, and conformance.
 
-use crate::{CaptureBackend, CapturedFrame, ClipboardBackend, MonitorInfo, PlatformError, SystemShellBackend};
+use crate::{
+    CaptureBackend, CapturedFrame, ClipboardBackend, CredentialStoreBackend, MonitorInfo,
+    PlatformError, SystemShellBackend,
+};
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
+
+static HEADLESS_SECRETS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 pub struct HeadlessBackend;
 
@@ -69,5 +76,38 @@ impl SystemShellBackend for HeadlessBackend {
     }
     fn notify(&self, _title: &str, _body: &str) -> Result<(), PlatformError> {
         Ok(())
+    }
+}
+
+impl CredentialStoreBackend for HeadlessBackend {
+    fn set_secret(&self, key: &str, secret: &str) -> Result<(), PlatformError> {
+        HEADLESS_SECRETS
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), secret.to_owned());
+        Ok(())
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        Ok(HEADLESS_SECRETS.lock().unwrap().get(key).cloned())
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), PlatformError> {
+        HEADLESS_SECRETS.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headless_credential_store_round_trips() {
+        let store = HeadlessBackend;
+        store.set_secret("imgur-token", "secret-123").unwrap();
+        assert_eq!(store.get_secret("imgur-token").unwrap().as_deref(), Some("secret-123"));
+        store.delete_secret("imgur-token").unwrap();
+        assert_eq!(store.get_secret("imgur-token").unwrap(), None);
     }
 }

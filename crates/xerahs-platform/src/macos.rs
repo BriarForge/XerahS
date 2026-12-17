@@ -1,7 +1,8 @@
 //! macOS native platform backend (`screencapture`, `pbcopy`, `osascript`, `open`).
 
 use crate::{
-    CaptureBackend, CapturedFrame, ClipboardBackend, MonitorInfo, PlatformError, SystemShellBackend,
+    CaptureBackend, CapturedFrame, ClipboardBackend, CredentialStoreBackend, MonitorInfo,
+    PlatformError, SystemShellBackend,
 };
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -180,6 +181,49 @@ impl SystemShellBackend for MacOsBackend {
         let safe_body = body.replace('"', "\\\"");
         let script = format!("display notification \"{safe_body}\" with title \"{safe_title}\"");
         let _ = Command::new("osascript").args(["-e", &script]).spawn();
+        Ok(())
+    }
+}
+
+impl CredentialStoreBackend for MacOsBackend {
+    fn set_secret(&self, key: &str, secret: &str) -> Result<(), PlatformError> {
+        let status = Command::new("security")
+            .args([
+                "add-generic-password",
+                "-U",
+                "-s",
+                "com.xerahs.app",
+                "-a",
+                key,
+                "-w",
+                secret,
+            ])
+            .status()
+            .map_err(|e| PlatformError::Unavailable(e.to_string()))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::PermissionDenied("Keychain store failed".to_owned()))
+        }
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        let out = Command::new("security")
+            .args(["find-generic-password", "-s", "com.xerahs.app", "-a", key, "-w"])
+            .output()
+            .map_err(|e| PlatformError::Unavailable(e.to_string()))?;
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim_end().to_owned();
+            Ok((!s.is_empty()).then_some(s))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), PlatformError> {
+        let _ = Command::new("security")
+            .args(["delete-generic-password", "-s", "com.xerahs.app", "-a", key])
+            .status();
         Ok(())
     }
 }

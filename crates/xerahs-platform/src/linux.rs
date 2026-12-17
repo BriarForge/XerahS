@@ -1,6 +1,9 @@
 //! Linux native platform backend (Wayland/Hyprland/XDG Portal + wl-copy + xdg-open).
 
-use crate::{CaptureBackend, CapturedFrame, ClipboardBackend, MonitorInfo, PlatformError, SystemShellBackend};
+use crate::{
+    CaptureBackend, CapturedFrame, ClipboardBackend, CredentialStoreBackend, MonitorInfo,
+    PlatformError, SystemShellBackend,
+};
 use std::path::Path;
 use std::process::Command;
 
@@ -163,6 +166,56 @@ impl SystemShellBackend for LinuxBackend {
 
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError> {
         let _ = Command::new("notify-send").args([title, body]).spawn();
+        Ok(())
+    }
+}
+
+impl CredentialStoreBackend for LinuxBackend {
+    fn set_secret(&self, key: &str, secret: &str) -> Result<(), PlatformError> {
+        let mut child = Command::new("secret-tool")
+            .args([
+                "store",
+                "--label",
+                &format!("XerahS ({key})"),
+                "service",
+                "com.xerahs.app",
+                "account",
+                key,
+            ])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| PlatformError::Unavailable(format!("secret-tool unavailable: {e}")))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(secret.as_bytes());
+        }
+        let status = child.wait().map_err(|e| PlatformError::Io(e.to_string()))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::PermissionDenied(
+                "Secret Service store failed".to_owned(),
+            ))
+        }
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        let out = Command::new("secret-tool")
+            .args(["lookup", "service", "com.xerahs.app", "account", key])
+            .output()
+            .map_err(|e| PlatformError::Unavailable(format!("secret-tool unavailable: {e}")))?;
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim_end().to_owned();
+            Ok((!s.is_empty()).then_some(s))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), PlatformError> {
+        let _ = Command::new("secret-tool")
+            .args(["clear", "service", "com.xerahs.app", "account", key])
+            .status();
         Ok(())
     }
 }

@@ -1,7 +1,8 @@
 //! Windows native platform backend (Win32/.NET PowerShell capture, clipboard, explorer).
 
 use crate::{
-    CaptureBackend, CapturedFrame, ClipboardBackend, MonitorInfo, PlatformError, SystemShellBackend,
+    CaptureBackend, CapturedFrame, ClipboardBackend, CredentialStoreBackend, MonitorInfo,
+    PlatformError, SystemShellBackend,
 };
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -157,6 +158,71 @@ impl SystemShellBackend for WindowsBackend {
     }
 
     fn notify(&self, _title: &str, _body: &str) -> Result<(), PlatformError> {
+        Ok(())
+    }
+}
+
+impl CredentialStoreBackend for WindowsBackend {
+    fn set_secret(&self, key: &str, secret: &str) -> Result<(), PlatformError> {
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("XerahS")
+            .join("secrets");
+        let _ = std::fs::create_dir_all(&dir);
+        let safe_key: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let file = dir.join(format!("{safe_key}.dpapi"));
+        let path_str = file.display().to_string().replace('\'', "''");
+        let sec_str = secret.replace('\'', "''");
+        let script = format!(
+            "Add-Type -AssemblyName System.Security; \
+             $bytes = [System.Text.Encoding]::UTF8.GetBytes('{sec_str}'); \
+             $enc = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser); \
+             [System.IO.File]::WriteAllBytes('{path_str}', $enc)"
+        );
+        let out = run_ps(&script)?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::PermissionDenied("DPAPI protect failed".to_owned()))
+        }
+    }
+
+    fn get_secret(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("XerahS")
+            .join("secrets");
+        let safe_key: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let file = dir.join(format!("{safe_key}.dpapi"));
+        if !file.exists() {
+            return Ok(None);
+        }
+        let path_str = file.display().to_string().replace('\'', "''");
+        let script = format!(
+            "Add-Type -AssemblyName System.Security; \
+             $enc = [System.IO.File]::ReadAllBytes('{path_str}'); \
+             $dec = [System.Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser); \
+             [System.Text.Encoding]::UTF8.GetString($dec)"
+        );
+        let out = run_ps(&script)?;
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim_end().to_owned();
+            Ok((!s.is_empty()).then_some(s))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn delete_secret(&self, key: &str) -> Result<(), PlatformError> {
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("XerahS")
+            .join("secrets");
+        let safe_key: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let _ = std::fs::remove_file(dir.join(format!("{safe_key}.dpapi")));
         Ok(())
     }
 }

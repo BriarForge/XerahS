@@ -72,6 +72,27 @@ pub trait SystemShellBackend: Send + Sync {
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError>;
 }
 
+/// OS secret/credential storage trait (`CORE-013`, `ROOT-SECURITY-001`).
+/// Secrets are never written in plaintext to settings JSON.
+pub trait CredentialStoreBackend: Send + Sync {
+    fn set_secret(&self, key: &str, secret: &str) -> Result<(), PlatformError>;
+    fn get_secret(&self, key: &str) -> Result<Option<String>, PlatformError>;
+    fn delete_secret(&self, key: &str) -> Result<(), PlatformError>;
+}
+
+/// Returns the active OS credential store backend (or in-memory headless backend in tests).
+pub fn default_credential_backend() -> Box<dyn CredentialStoreBackend> {
+    if std::env::var_os("XERAHS_HEADLESS").is_none() {
+        #[cfg(target_os = "linux")]
+        return Box::new(linux::LinuxBackend);
+        #[cfg(target_os = "macos")]
+        return Box::new(macos::MacOsBackend);
+        #[cfg(target_os = "windows")]
+        return Box::new(windows::WindowsBackend);
+    }
+    Box::new(headless::HeadlessBackend)
+}
+
 /// Encodes an RGBA8 buffer into PNG bytes.
 pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, PlatformError> {
     encode_image_rgba(width, height, rgba, "png")
