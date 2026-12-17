@@ -4,7 +4,7 @@
 //! - Live mouse drag-to-draw annotations (`on_press_down`, `on_mouse_move`, `on_mouse_up`)
 
 use nsh_base::theme;
-use nsh_core::{Bounds, Point, Size, element::ImageSrc, prelude::*};
+use nsh_core::{Bounds, Point, Size, prelude::*};
 use xerahs_core::{
     editor::ImageEffectKind,
     state::{AnnotationTool, AppCommand},
@@ -154,11 +154,10 @@ pub fn editor_page() -> impl IntoElement {
                 })
                 .child(
                     canvas(move || {
-                        let (w, h, _rev, (vw, vh), zoom, rgba, anns, preview) =
+                        let (w, h, _rev, (vw, vh), zoom, src, anns, preview) =
                             store::canvas_render_data();
                         let (ox, oy, draw_w, draw_h, scale) =
                             store::compute_canvas_layout(vw, vh, w, h, zoom);
-                        let src = ImageSrc::rgba(w, h, rgba);
                         let dest = Bounds::new(
                             Point::new(px(ox), px(oy)),
                             Size::new(px(draw_w), px(draw_h)),
@@ -197,7 +196,8 @@ pub fn editor_page() -> impl IntoElement {
                         }
                         p
                     })
-                    .flex_1(),
+                    .flex_1()
+                    .pointer_events(PointerEvents::None),
                 ),
         )
         // Subtle bottom hint bar

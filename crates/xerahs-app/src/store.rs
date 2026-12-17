@@ -1,7 +1,7 @@
 //! App-wide reactive store backed by explicit state machines (`xerahs_core::state`).
 
 use chrono::Local;
-use nsh_core::prelude::*;
+use nsh_core::{element::ImageSrc, prelude::*};
 use std::collections::BTreeMap;
 use xerahs_core::{
     editor::{EditorSession, ImageEffectKind, RectAnnotation, apply_effect_rgba},
@@ -26,6 +26,7 @@ pub struct AppStoreState {
     pub editor: EditorSession,
     pub active_tool: AnnotationTool,
     pub canvas_rgba: Vec<u8>,
+    pub canvas_image_src: ImageSrc,
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub canvas_revision: u64,
@@ -56,6 +57,7 @@ impl Default for AppStoreState {
             height: 1080,
             kind: "Region".to_owned(),
         });
+        let canvas_image_src = ImageSrc::rgba(w, h, rgba.clone());
         Self {
             settings: ApplicationSettings::default(),
             settings_tab: SettingsTab::General,
@@ -63,6 +65,7 @@ impl Default for AppStoreState {
             editor: EditorSession::new(w, h),
             active_tool: AnnotationTool::Rectangle,
             canvas_rgba: rgba,
+            canvas_image_src,
             canvas_width: w,
             canvas_height: h,
             canvas_revision: 1,
@@ -278,6 +281,7 @@ pub fn trigger_capture(kind: CaptureKind) {
         let saved_path = format!("{}/{}", s.settings.save_folder, fname);
         s.canvas_width = w;
         s.canvas_height = h;
+        s.canvas_image_src = ImageSrc::rgba(w, h, rgba.clone());
         s.canvas_rgba = rgba;
         s.canvas_revision += 1;
         s.editor = EditorSession::new(w, h);
@@ -406,6 +410,10 @@ pub fn editor_pointer_down(local_x: f32, local_y: f32) {
 }
 
 pub fn editor_pointer_move(local_x: f32, local_y: f32) {
+    // Fast untracked check: do NOT mutate reactive state on plain hover!
+    if state().with_untracked(|s| s.drag_preview.is_none()) {
+        return;
+    }
     state().update(|s| {
         let Some((start, _)) = s.drag_preview else {
             return;
@@ -469,6 +477,7 @@ pub fn editor_redo() {
 pub fn editor_apply_effect(effect: ImageEffectKind, label: &str) {
     state().update(|s| {
         apply_effect_rgba(&mut s.canvas_rgba, s.canvas_width, s.canvas_height, effect);
+        s.canvas_image_src = ImageSrc::rgba(s.canvas_width, s.canvas_height, s.canvas_rgba.clone());
         s.canvas_revision += 1;
         s.status_override = Some(format!("Applied effect: {label}"));
     });
@@ -481,14 +490,14 @@ pub fn editor_mark_saved() {
     });
 }
 
-/// Live RGBA snapshot + viewport + zoom + vector annotations + drag preview for NSH `Canvas`.
+/// Cached `ImageSrc` + viewport + zoom + vector annotations + drag preview for O(1) NSH `Canvas` redraws.
 pub fn canvas_render_data() -> (
     u32,
     u32,
     u64,
     (f32, f32),
     f32,
-    Vec<u8>,
+    ImageSrc,
     Vec<RectAnnotation>,
     Option<([f64; 2], [f64; 2])>,
 ) {
@@ -499,7 +508,7 @@ pub fn canvas_render_data() -> (
             s.canvas_revision,
             s.editor_viewport,
             s.editor_zoom,
-            s.canvas_rgba.clone(),
+            s.canvas_image_src.clone(),
             s.editor.annotations.clone(),
             s.drag_preview,
         )
