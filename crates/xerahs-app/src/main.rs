@@ -60,10 +60,12 @@ fn try_handle_cli() -> Option<std::process::ExitCode> {
             println!("  --capture-region [OUT.png]   Interactive region capture");
             println!("  --capture-screen [OUT.png]   Full screen capture");
             println!("  --capture-window [OUT.png]   Active window capture");
+            println!("  --mcp                        Start MCP stdio JSON-RPC 2.0 server");
             println!("  -V, --version                Print version");
             println!("  -h, --help                   Print help");
             Some(std::process::ExitCode::SUCCESS)
         }
+        "--mcp" => Some(run_mcp_stdio()),
         "--capture-region" | "--capture-screen" | "--capture-window" => {
             let backend = xerahs_platform::default_capture_backend();
             let frame = match first {
@@ -100,6 +102,122 @@ fn try_handle_cli() -> Option<std::process::ExitCode> {
         }
         _ => None,
     }
+}
+
+/// Minimal standards-compliant MCP stdio JSON-RPC 2.0 server (`INTERFACE-CATALOG-001`).
+fn run_mcp_stdio() -> std::process::ExitCode {
+    use serde_json::{Value, json};
+    use std::io::{BufRead, Write};
+
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(req) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+        let result = match method {
+            "initialize" => json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "xerahs-mcp", "version": env!("CARGO_PKG_VERSION") }
+            }),
+            "tools/list" => json!({
+                "tools": [
+                    {
+                        "name": "list_monitors",
+                        "description": "List connected display monitors",
+                        "inputSchema": { "type": "object", "properties": {} }
+                    },
+                    {
+                        "name": "capture_screen",
+                        "description": "Capture full screen and optionally write PNG to output_path",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": { "output_path": { "type": "string" } }
+                        }
+                    },
+                    {
+                        "name": "expand_filename",
+                        "description": "Expand a FILENAME-GENERATION-001 pattern",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": { "pattern": { "type": "string" } },
+                            "required": ["pattern"]
+                        }
+                    }
+                ]
+            }),
+            "tools/call" => {
+                let params = req.get("params").cloned().unwrap_or(Value::Null);
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or(Value::Null);
+                let text = match name {
+                    "list_monitors" => {
+                        let mons = xerahs_platform::default_capture_backend()
+                            .list_monitors()
+                            .unwrap_or_default();
+                        let summary: Vec<Value> = mons
+                            .into_iter()
+                            .map(|m| json!({"id": m.id, "name": m.name, "width": m.width, "height": m.height, "primary": m.primary}))
+                            .collect();
+                        serde_json::to_string(&summary).unwrap_or_else(|_| "[]".to_owned())
+                    }
+                    "capture_screen" => {
+                        match xerahs_platform::default_capture_backend().capture_screen() {
+                            Ok(f) => {
+                                if let Some(out) = args.get("output_path").and_then(Value::as_str) {
+                                    if let Ok(png) = xerahs_platform::encode_png_rgba(f.width, f.height, &f.rgba) {
+                                        let _ = std::fs::write(out, &png);
+                                    }
+                                }
+                                format!("Captured {}x{}", f.width, f.height)
+                            }
+                            Err(e) => format!("Error: {e}"),
+                        }
+                    }
+                    "expand_filename" => {
+                        let pat = args.get("pattern").and_then(Value::as_str).unwrap_or("%y%mo%d_%ra{6}");
+                        let now = chrono::Local::now();
+                        let out = xerahs_core::filename::preview(&xerahs_core::filename::ExpandInput {
+                            mode: xerahs_core::filename::ParseMode::Filename,
+                            pattern: pat.to_owned(),
+                            extension: Some("png".to_owned()),
+                            max_length: Some(128),
+                            context: xerahs_core::filename::ExpansionContext {
+                                local_time: now.to_rfc3339(),
+                                unix_time: now.timestamp(),
+                                locale: "en-US".to_owned(),
+                                counter: 1,
+                                width: Some(1920),
+                                height: Some(1080),
+                                window_title: None,
+                                process_name: None,
+                                user_name: None,
+                                login_domain: None,
+                                computer_name: None,
+                                random_bytes: None,
+                                random_files: std::collections::BTreeMap::new(),
+                            },
+                        });
+                        serde_json::to_string(&out).unwrap_or_default()
+                    }
+                    _ => format!("Unknown tool: {name}"),
+                };
+                json!({ "content": [{ "type": "text", "text": text }] })
+            }
+            _ => continue,
+        };
+        let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+        let _ = writeln!(stdout, "{resp}");
+        let _ = stdout.flush();
+    }
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]

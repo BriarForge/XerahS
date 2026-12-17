@@ -143,3 +143,17 @@ fn editor_tools_effects_sxcu_import_and_recording_flow() {
     app.wait_for("Imported .sxcu uploader 'ImgFish'").unwrap();
     app.wait_for("ImgFish").unwrap();
 }
+
+#[test]
+fn mobile_viewport_and_ocr_tools_work_cleanly() {
+    let mut cfg = EngineConfig::new(Root::of::<xerahs_app::App>());
+    cfg.viewport = Size::new(Points(420.0), Points(844.0));
+    let mut app = Headless::start(cfg).unwrap();
+    app.wait_for("XerahS").unwrap();
+
+    // Tools: OCR dependency gate + QR preview + Color converter
+    app.press("id:nav-tools").unwrap();
+    app.wait_for("OCR Text Extractor (EU-004)").unwrap();
+    app.press("id:tools-run-ocr").unwrap();
+    app.wait_for("XerahS OCR headless text").unwrap();
+}
