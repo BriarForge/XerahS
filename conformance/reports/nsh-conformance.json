@@ -1,6 +1,6 @@
 {
   "platform": "linux",
-  "edition": "nsh",
+  "edition": null,
   "capabilities": [
     "CORE-PLATFORM-001",
     "EDITOR-ANNOTATIONS-001",

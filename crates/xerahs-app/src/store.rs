@@ -1,8 +1,9 @@
 //! App-wide reactive store backed by explicit state machines (`xerahs_core::state`).
 
 use chrono::Local;
-use nsh_core::{element::ImageSrc, prelude::*};
+use nsh_core::{desktop::Shortcut, element::ImageSrc, prelude::*};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use xerahs_core::{
     editor::{
         EditorSession, ImageEffectKind, RectAnnotation, apply_effect_region_rgba,
@@ -10,7 +11,7 @@ use xerahs_core::{
     },
     filename::{self, ExpandInput, ExpansionContext, ParseMode, PreviewOutput},
     pipeline::{self, PipelineOptions, PipelineOutput, RunPipelineInput},
-    settings::ApplicationSettings,
+    settings::{ApplicationSettings, write_private_json_atomic},
     state::{
         AnnotationTool, AppCommand, CaptureEvent, CaptureKind, CaptureLifecycle,
         CaptureSettingKey, EditorSaveState, PatternValidation, SettingsTab, UndoBannerState,
@@ -20,6 +21,99 @@ use xerahs_core::{
 };
 
 use crate::nav::{self, Route};
+
+/// Live OS global-shortcut registration status for a workflow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HotkeyRegistrationState {
+    Disabled,
+    Pending,
+    Registered,
+    Invalid(String),
+    Conflict(String),
+}
+
+impl HotkeyRegistrationState {
+    pub fn badge_label(&self) -> &'static str {
+        match self {
+            Self::Disabled => "Disabled",
+            Self::Pending => "Binding…",
+            Self::Registered => "Active",
+            Self::Invalid(_) => "Invalid",
+            Self::Conflict(_) => "Unavailable",
+        }
+    }
+
+    pub fn is_error(&self) -> bool {
+        matches!(self, Self::Invalid(_) | Self::Conflict(_))
+    }
+
+    pub fn is_active(&self) -> bool {
+        matches!(self, Self::Registered)
+    }
+}
+
+/// Validates a user-entered shortcut string (e.g. `"Ctrl+Shift+X"`, `"Print"`)
+/// using NSH's canonical `Shortcut::parse` and returns its normalized label.
+pub fn validate_hotkey(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Empty shortcut".to_owned());
+    }
+    Shortcut::parse(trimmed, cfg!(target_os = "macos"))
+        .map(|s| s.label())
+        .map_err(|e| e.to_string())
+}
+
+fn workflows_config_path() -> Option<PathBuf> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return None;
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("xerahs").join("workflows.json"))
+}
+
+fn load_persisted_workflows() -> Vec<Workflow> {
+    let Some(path) = workflows_config_path() else {
+        return Workflow::default_presets();
+    };
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(list) = serde_json::from_str::<Vec<Workflow>>(&raw) {
+            if !list.is_empty() {
+                return list;
+            }
+        }
+    }
+    Workflow::default_presets()
+}
+
+fn persist_workflows(workflows: &[Workflow]) {
+    let Some(path) = workflows_config_path() else {
+        return;
+    };
+    if let Err(err) = write_private_json_atomic(&path, &workflows) {
+        log::warn!("failed to persist workflows to {}: {err}", path.display());
+    }
+}
+
+fn expand_tilde(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(path)
+}
+
+#[derive(Clone, Default)]
+struct HotkeyRegistryState {
+    statuses: BTreeMap<String, HotkeyRegistrationState>,
+}
+
+fn hotkey_registry() -> Signal<HotkeyRegistryState> {
+    global::<HotkeyRegistryState>()
+}
 
 #[derive(Clone)]
 pub struct AppStoreState {
@@ -77,7 +171,7 @@ impl Default for AppStoreState {
             drag_preview: None,
             history,
             undo_banner: UndoBannerState::Hidden,
-            workflows: Workflow::default_presets(),
+            workflows: load_persisted_workflows(),
             destinations: UploadDestination::defaults(),
             last_pipeline: None,
             status_override: None,
@@ -206,13 +300,49 @@ pub fn set_capture_setting(key: CaptureSettingKey, value: bool) {
 /// Runs a capture workflow through the explicit [`CaptureLifecycle`] state machine,
 /// `FILENAME-GENERATION-001`, and `POST-CAPTURE-ACTIONS-001`.
 pub fn trigger_capture(kind: CaptureKind) {
+    trigger_capture_with_actions(kind, None);
+}
+
+/// Executes a configured workflow by ID (used by both global hotkeys and the Workflows UI).
+pub fn run_workflow(id: &str) {
+    let wf = state().with_untracked(|s| s.workflows.iter().find(|w| w.id == id).cloned());
+    let Some(wf) = wf else {
+        return;
+    };
+    let kind = match wf.job.as_str() {
+        "PrintScreen" => CaptureKind::FullScreen,
+        "ActiveWindow" => CaptureKind::ActiveWindow,
+        _ => CaptureKind::Region,
+    };
+    trigger_capture_with_actions(kind, Some(wf.after_capture));
+}
+
+fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Option<Vec<String>>) {
     state().update(|s| {
         s.status_override = None;
         s.capture_lifecycle = s.capture_lifecycle.clone().transition(CaptureEvent::Begin(kind));
     });
 
     let backend = xerahs_platform::default_capture_backend();
-    let frame = backend.capture_screen().ok();
+    let frame = match kind {
+        CaptureKind::Region => match backend.capture_interactive_region() {
+            Ok(Some(f)) => Some(f),
+            Ok(None) => {
+                state().update(|s| {
+                    s.capture_lifecycle =
+                        s.capture_lifecycle.clone().transition(CaptureEvent::Cancel);
+                });
+                return;
+            }
+            Err(_) => None,
+        },
+        CaptureKind::ActiveWindow => backend.capture_active_window().ok(),
+        CaptureKind::FullScreen => backend.capture_screen().ok(),
+    };
+
+    let mut open_editor = false;
+    let mut save_to_disk: Option<(PathBuf, u32, u32, Vec<u8>)> = None;
+    let mut copy_to_clipboard: Option<(u32, u32, Vec<u8>)> = None;
 
     state().update(|s| {
         let (w, h, rgba) = match frame {
@@ -253,22 +383,32 @@ pub fn trigger_capture(kind: CaptureKind) {
             filename::ExpandOutput::Err { .. } => "capture.png".to_owned(),
         };
 
-        let mut selected = Vec::new();
-        if s.settings.open_editor_after_capture {
-            selected.push("annotation".to_owned());
-        }
-        if s.settings.save_image_after_capture {
-            selected.push("save".to_owned());
-        }
-        if s.settings.copy_image_after_capture {
-            selected.push("image-clipboard".to_owned());
-        }
-        if s.settings.upload_after_capture {
-            selected.push("upload".to_owned());
-            if s.settings.copy_url_after_upload {
-                selected.push("url-clipboard".to_owned());
+        let selected = match after_capture_override {
+            Some(actions) => actions,
+            None => {
+                let mut actions = Vec::new();
+                if s.settings.open_editor_after_capture {
+                    actions.push("annotation".to_owned());
+                }
+                if s.settings.save_image_after_capture {
+                    actions.push("save".to_owned());
+                }
+                if s.settings.copy_image_after_capture {
+                    actions.push("image-clipboard".to_owned());
+                }
+                if s.settings.upload_after_capture {
+                    actions.push("upload".to_owned());
+                    if s.settings.copy_url_after_upload {
+                        actions.push("url-clipboard".to_owned());
+                    }
+                }
+                actions
             }
-        }
+        };
+
+        open_editor = selected.iter().any(|a| a == "annotation");
+        let want_save = selected.iter().any(|a| a == "save");
+        let want_copy = selected.iter().any(|a| a == "image-clipboard");
 
         let pipe_out = pipeline::run_pipeline(&RunPipelineInput {
             selected,
@@ -281,7 +421,17 @@ pub fn trigger_capture(kind: CaptureKind) {
             platform: Some(std::env::consts::OS.to_owned()),
         });
 
-        let saved_path = format!("{}/{}", s.settings.save_folder, fname);
+        let saved_path_str = format!("{}/{}", s.settings.save_folder, fname);
+        if std::env::var_os("XERAHS_HEADLESS").is_none() {
+            if want_save {
+                let full_path = expand_tilde(&s.settings.save_folder).join(&fname);
+                save_to_disk = Some((full_path, w, h, rgba.clone()));
+            }
+            if want_copy {
+                copy_to_clipboard = Some((w, h, rgba.clone()));
+            }
+        }
+
         s.canvas_width = w;
         s.canvas_height = h;
         s.canvas_image_src = ImageSrc::rgba(w, h, rgba.clone());
@@ -293,7 +443,7 @@ pub fn trigger_capture(kind: CaptureKind) {
             id: format!("cap-{}", s.canvas_revision),
             timestamp: now.format("%Y-%m-%d %H:%M:%S").to_string(),
             filename: fname.clone(),
-            file_path: Some(saved_path),
+            file_path: Some(saved_path_str),
             url: None,
             width: w,
             height: h,
@@ -313,6 +463,28 @@ pub fn trigger_capture(kind: CaptureKind) {
         });
         s.last_pipeline = Some(pipe_out);
     });
+
+    if let Some((path, w, h, rgba)) = save_to_disk {
+        if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(err) = std::fs::write(&path, &png) {
+                log::warn!("failed to write capture {}: {err}", path.display());
+            }
+            if copy_to_clipboard.take().is_some() {
+                let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+            }
+        }
+    } else if let Some((w, h, rgba)) = copy_to_clipboard {
+        if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
+            let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+        }
+    }
+
+    if open_editor {
+        nav::go(Route::Editor);
+    }
 }
 
 // Editor store actions
@@ -681,12 +853,75 @@ pub fn workflows() -> Vec<Workflow> {
     state().with(|s| s.workflows.clone())
 }
 
+pub fn workflow_hotkey(id: &str) -> String {
+    state().with(|s| {
+        s.workflows
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.hotkey.clone())
+            .unwrap_or_default()
+    })
+}
+
+pub fn region_capture_hotkey() -> SharedString {
+    state().with(|s| {
+        s.workflows
+            .iter()
+            .find(|w| w.id == "capture-region" && w.enabled)
+            .map(|w| w.hotkey.clone())
+            .unwrap_or_else(|| "Print".to_owned())
+            .into()
+    })
+}
+
 pub fn toggle_workflow(id: &str) {
+    let mut snapshot = Vec::new();
     state().update(|s| {
         if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
             wf.enabled = !wf.enabled;
+            let state_label = if wf.enabled { "enabled" } else { "disabled" };
+            s.status_override = Some(format!("Workflow '{}' {state_label}", wf.name));
         }
+        snapshot = s.workflows.clone();
     });
+    persist_workflows(&snapshot);
+}
+
+pub fn set_workflow_hotkey(id: &str, hotkey: String) {
+    let mut snapshot = Vec::new();
+    state().update(|s| {
+        if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
+            wf.hotkey = hotkey.clone();
+            match validate_hotkey(&hotkey) {
+                Ok(canonical) => {
+                    s.status_override =
+                        Some(format!("Hotkey for '{}' set to {canonical}", wf.name));
+                }
+                Err(err) => {
+                    s.status_override = Some(format!("Invalid hotkey for '{}': {err}", wf.name));
+                }
+            }
+        }
+        snapshot = s.workflows.clone();
+    });
+    if validate_hotkey(&hotkey).is_ok() {
+        persist_workflows(&snapshot);
+    }
+}
+
+pub fn set_hotkey_registration(id: &str, status: HotkeyRegistrationState) {
+    hotkey_registry().update(|r| {
+        r.statuses.insert(id.to_owned(), status);
+    });
+}
+
+pub fn hotkey_registration(id: &str) -> HotkeyRegistrationState {
+    hotkey_registry().with(|r| {
+        r.statuses
+            .get(id)
+            .cloned()
+            .unwrap_or(HotkeyRegistrationState::Disabled)
+    })
 }
 
 pub fn destinations() -> Vec<UploadDestination> {

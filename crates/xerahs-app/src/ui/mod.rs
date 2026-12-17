@@ -347,8 +347,20 @@ pub fn text_field(
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
+    text_field_owned(id, placeholder, placeholder, value, on_change)
+}
+
+/// Styled single-line desktop text field with owned `test_id`.
+pub fn text_field_owned(
+    id: impl Into<String>,
+    _a11y_label: impl Into<SharedString>,
+    placeholder: &'static str,
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+) -> impl IntoElement {
+    let id = id.into();
     input()
-        .test_id(id)
+        .test_id(&id)
         .value(value)
         .placeholder(placeholder)
         .on_change(on_change)

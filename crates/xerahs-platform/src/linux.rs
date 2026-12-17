@@ -70,6 +70,56 @@ impl CaptureBackend for LinuxBackend {
         }
         crate::headless::HeadlessBackend.capture_region(x, y, w, h)
     }
+
+    fn capture_interactive_region(&self) -> Result<Option<CapturedFrame>, PlatformError> {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            if let Ok(slurp_out) = Command::new("slurp").output() {
+                if !slurp_out.status.success() {
+                    // User cancelled selection (e.g. Escape)
+                    return Ok(None);
+                }
+                let geom = String::from_utf8_lossy(&slurp_out.stdout).trim().to_owned();
+                if !geom.is_empty() {
+                    if let Ok(out) = Command::new("grim").args(["-g", &geom, "-"]).output() {
+                        if out.status.success() && !out.stdout.is_empty() {
+                            if let Ok(img) = image::load_from_memory(&out.stdout) {
+                                let rgba = img.to_rgba8();
+                                return Ok(Some(CapturedFrame {
+                                    width: rgba.width(),
+                                    height: rgba.height(),
+                                    rgba: rgba.into_raw(),
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.capture_screen().map(Some)
+    }
+
+    fn capture_active_window(&self) -> Result<CapturedFrame, PlatformError> {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            if let Ok(out) = Command::new("hyprctl").args(["activewindow", "-j"]).output() {
+                if out.status.success() {
+                    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                        let at = val.get("at").and_then(|v| v.as_array());
+                        let size = val.get("size").and_then(|v| v.as_array());
+                        if let (Some(at), Some(size)) = (at, size) {
+                            let x = at.first().and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                            let y = at.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                            let w = size.first().and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                            let h = size.get(1).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                            if w > 0 && h > 0 {
+                                return self.capture_region(x, y, w, h);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.capture_screen()
+    }
 }
 
 impl ClipboardBackend for LinuxBackend {

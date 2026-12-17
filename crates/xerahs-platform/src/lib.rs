@@ -47,6 +47,17 @@ pub trait CaptureBackend: Send + Sync {
     fn list_monitors(&self) -> Result<Vec<MonitorInfo>, PlatformError>;
     fn capture_screen(&self) -> Result<CapturedFrame, PlatformError>;
     fn capture_region(&self, x: i32, y: i32, w: u32, h: u32) -> Result<CapturedFrame, PlatformError>;
+
+    /// Prompts the user to select a region interactively on screen.
+    /// Returns `Ok(None)` when the user cancels selection (e.g., presses Escape).
+    fn capture_interactive_region(&self) -> Result<Option<CapturedFrame>, PlatformError> {
+        self.capture_screen().map(Some)
+    }
+
+    /// Captures the currently focused/active window.
+    fn capture_active_window(&self) -> Result<CapturedFrame, PlatformError> {
+        self.capture_screen()
+    }
 }
 
 /// System clipboard backend trait.
@@ -61,8 +72,42 @@ pub trait SystemShellBackend: Send + Sync {
     fn notify(&self, title: &str, body: &str) -> Result<(), PlatformError>;
 }
 
+/// Encodes an RGBA8 buffer into PNG bytes.
+pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, PlatformError> {
+    use image::{ImageBuffer, ImageFormat, Rgba};
+    use std::io::Cursor;
+    let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(width, height, rgba.to_vec())
+        .ok_or_else(|| PlatformError::Io("invalid RGBA buffer dimensions".to_owned()))?;
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png)
+        .map_err(|e| PlatformError::Io(e.to_string()))?;
+    Ok(out.into_inner())
+}
+
 /// Returns the active OS capture backend (or headless fallback in test environments).
 pub fn default_capture_backend() -> Box<dyn CaptureBackend> {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("XERAHS_HEADLESS").is_none() {
+            return Box::new(linux::LinuxBackend);
+        }
+    }
+    Box::new(headless::HeadlessBackend)
+}
+
+/// Returns the active OS clipboard backend (or headless fallback in test environments).
+pub fn default_clipboard_backend() -> Box<dyn ClipboardBackend> {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("XERAHS_HEADLESS").is_none() {
+            return Box::new(linux::LinuxBackend);
+        }
+    }
+    Box::new(headless::HeadlessBackend)
+}
+
+/// Returns the active OS shell backend (or headless fallback in test environments).
+pub fn default_shell_backend() -> Box<dyn SystemShellBackend> {
     #[cfg(target_os = "linux")]
     {
         if std::env::var_os("XERAHS_HEADLESS").is_none() {

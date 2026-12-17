@@ -45,7 +45,7 @@ fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
 
     // Workflows, Destinations, Tools
     app.press("id:nav-workflows").unwrap();
-    app.wait_for("Configured Workflows").unwrap();
+    app.wait_for("Global Hotkeys").unwrap();
 
     app.press("id:nav-destinations").unwrap();
     app.wait_for("Configured Destinations").unwrap();
@@ -69,4 +69,40 @@ fn quick_capture_drives_lifecycle_and_updates_editor_canvas() {
     app.press("id:cmd-capture-region").unwrap();
     app.press("id:nav-editor").unwrap();
     app.wait_for("Canvas 640x360 (rev 2) — 0 vector annotation(s)").unwrap();
+}
+
+#[test]
+fn workflow_hotkey_configuration_validates_and_runs_region_capture() {
+    let mut app = Headless::start(desktop_config()).unwrap();
+    app.wait_for("XerahS").unwrap();
+
+    // Open Workflows and configure Ctrl+Shift+X for Capture Region
+    app.press("id:nav-workflows").unwrap();
+    app.wait_for("Global Hotkeys").unwrap();
+    app.clear("id:hotkey-input-capture-region").unwrap();
+    app.type_text("id:hotkey-input-capture-region", "Ctrl+Shift+X")
+        .unwrap();
+    app.wait_for("Hotkey for 'Capture Region' set to Ctrl+Shift+X")
+        .unwrap();
+    app.wait_for("Ctrl+Shift+X").unwrap();
+
+    // Invalid shortcut reports cleanly without crashing
+    app.clear("id:hotkey-input-capture-region").unwrap();
+    app.type_text("id:hotkey-input-capture-region", "Ctrl+Shift+")
+        .unwrap();
+    app.wait_for("Invalid").unwrap();
+
+    // Restore valid Ctrl+Shift+X and run the workflow
+    app.clear("id:hotkey-input-capture-region").unwrap();
+    app.type_text("id:hotkey-input-capture-region", "Ctrl+Shift+X")
+        .unwrap();
+    app.press("id:run-wf-capture-region").unwrap();
+    app.press("id:nav-editor").unwrap();
+    app.wait_for("Canvas 640x360 (rev 2) — 0 vector annotation(s)")
+        .unwrap();
+
+    // Disable workflow and confirm status reflects Disabled
+    app.press("id:nav-workflows").unwrap();
+    app.press("id:toggle-wf-capture-region").unwrap();
+    app.wait_for("Workflow 'Capture Region' disabled").unwrap();
 }

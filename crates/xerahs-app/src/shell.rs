@@ -50,12 +50,38 @@ fn sidebar() -> impl IntoElement {
                         .text_color(move || theme().muted_foreground),
                 ),
         )
-        .child(ui::primary_btn_id(
-            "sidebar-quick-capture",
-            "Quick Capture",
-            Some(AppCommand::CaptureRegion.shortcut_hint()),
-            || store::dispatch(AppCommand::CaptureRegion),
-        ))
+        .child(
+            nsh_base::button()
+                .test_id("sidebar-quick-capture")
+                .accessibility_label("Quick Capture")
+                .h(px(28.0))
+                .px_3()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.0))
+                .bg(move || theme().primary)
+                .hover(|s| s.bg(move || theme().primary.opacity(0.9)))
+                .active(|s| s.bg(move || theme().primary.opacity(0.8)))
+                .on_press(|| store::dispatch(AppCommand::CaptureRegion))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text("Quick Capture")
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().primary_foreground),
+                        )
+                        .child(
+                            text(store::region_capture_hotkey)
+                                .test_id("sidebar-quick-capture-hotkey")
+                                .text_size(px(11.0))
+                                .text_color(move || theme().primary_foreground.opacity(0.75)),
+                        ),
+                ),
+        )
         .child(ui::divider())
         .child(
             view()

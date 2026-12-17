@@ -44,6 +44,14 @@ impl CaptureBackend for HeadlessBackend {
             rgba: vec![255u8; (w * h * 4) as usize],
         })
     }
+
+    fn capture_interactive_region(&self) -> Result<Option<CapturedFrame>, PlatformError> {
+        self.capture_region(0, 0, 640, 360).map(Some)
+    }
+
+    fn capture_active_window(&self) -> Result<CapturedFrame, PlatformError> {
+        self.capture_screen()
+    }
 }
 
 impl ClipboardBackend for HeadlessBackend {
