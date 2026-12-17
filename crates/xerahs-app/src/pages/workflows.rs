@@ -234,7 +234,6 @@ pub fn workflows_page() -> impl IntoElement {
                             let id_remove = item.id.clone();
                             let rm_btn_id = format!("remove-wf-{}", item.id);
                             let rm_btn_a11y = format!("Remove {}", item.name);
-                            let is_custom = item.id.starts_with("custom-");
                             let capture_ref_btn = capture_ref_row.clone();
                             let wf_id_pills = item.id.clone();
 
@@ -451,15 +450,12 @@ pub fn workflows_page() -> impl IntoElement {
                                                     },
                                                     move || store::toggle_workflow(&id_toggle),
                                                 ))
-                                                .when(is_custom, move |v| {
-                                                    let id_rm = id_remove.clone();
-                                                    v.child(ui::danger_btn(
-                                                        rm_btn_id.clone(),
-                                                        "Remove",
-                                                        rm_btn_a11y.clone(),
-                                                        move || store::remove_workflow(&id_rm),
-                                                    ))
-                                                }),
+                                                .child(ui::danger_btn(
+                                                    rm_btn_id,
+                                                    "Remove",
+                                                    rm_btn_a11y,
+                                                    move || store::remove_workflow(&id_remove),
+                                                )),
                                         ),
                                 )
                                 .child(action_bar)
