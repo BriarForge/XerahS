@@ -228,12 +228,24 @@ fn main() -> std::process::ExitCode {
     }
     #[cfg(target_os = "linux")]
     ensure_linux_desktop_entry();
+    #[cfg(target_os = "windows")]
+    let windows_icon = {
+        let candidates = [
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join("assets").join("icon.ico"))),
+            Some(std::path::PathBuf::from("assets").join("icon.ico")),
+        ];
+        candidates.into_iter().flatten().find(|p| p.exists())
+    };
     let _ = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<xerahs_app::App>()),
         platform::AppOptions {
             title: "XerahS".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "com.xerahs.app".to_owned(),
+            #[cfg(target_os = "windows")]
+            icon: windows_icon,
             size: (1160, 740),
             ..Default::default()
         },

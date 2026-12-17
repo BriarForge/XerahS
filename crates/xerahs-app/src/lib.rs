@@ -30,24 +30,26 @@ fn native(registry: &mut Registry) {
 #[component]
 pub fn App() -> impl IntoElement {
     // Desktop system tray icon & quick-capture menu (INTERFACE-CATALOG-001).
-    set_tray(
-        tray()
-            .tooltip("XerahS — Screen Capture & Annotation")
-            .menu([
-                MenuItem::new("Capture Region")
-                    .on_select(|| store::dispatch(AppCommand::CaptureRegion)),
-                MenuItem::new("Capture Full Screen")
-                    .on_select(|| store::dispatch(AppCommand::CaptureScreen)),
-                MenuItem::new("Capture Active Window")
-                    .on_select(|| store::dispatch(AppCommand::CaptureWindow)),
-                MenuItem::separator(),
-                MenuItem::new("Image Editor").on_select(|| nav::go(nav::Route::Editor)),
-                MenuItem::new("History").on_select(|| nav::go(nav::Route::History)),
-                MenuItem::new("Workflows & Hotkeys").on_select(|| nav::go(nav::Route::Workflows)),
-                MenuItem::new("Settings").on_select(|| nav::go(nav::Route::Settings)),
-                MenuItem::new("About XerahS").on_select(|| nav::go(nav::Route::About)),
-            ]),
-    );
+    let mut tray_builder = tray()
+        .tooltip("XerahS — Screen Capture & Annotation")
+        .menu([
+            MenuItem::new("Capture Region")
+                .on_select(|| store::dispatch(AppCommand::CaptureRegion)),
+            MenuItem::new("Capture Full Screen")
+                .on_select(|| store::dispatch(AppCommand::CaptureScreen)),
+            MenuItem::new("Capture Active Window")
+                .on_select(|| store::dispatch(AppCommand::CaptureWindow)),
+            MenuItem::separator(),
+            MenuItem::new("Image Editor").on_select(|| nav::go(nav::Route::Editor)),
+            MenuItem::new("History").on_select(|| nav::go(nav::Route::History)),
+            MenuItem::new("Workflows & Hotkeys").on_select(|| nav::go(nav::Route::Workflows)),
+            MenuItem::new("Settings").on_select(|| nav::go(nav::Route::Settings)),
+            MenuItem::new("About XerahS").on_select(|| nav::go(nav::Route::About)),
+        ]);
+    if let Some(icon) = pages::logo_src() {
+        tray_builder = tray_builder.icon(icon);
+    }
+    set_tray(tray_builder);
 
     // Drain completed background upload results on the root UI scope.
     if std::env::var_os("XERAHS_HEADLESS").is_none() {

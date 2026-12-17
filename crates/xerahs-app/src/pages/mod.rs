@@ -11,6 +11,7 @@ mod tools;
 mod workflows;
 
 pub use about::about_page;
+pub(crate) use about::logo_src;
 pub use capture::capture_page;
 pub use destinations::destinations_page;
 pub use editor::editor_page;

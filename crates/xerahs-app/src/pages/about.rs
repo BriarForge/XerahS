@@ -130,7 +130,7 @@ fn expand_tilde(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-fn logo_src() -> Option<ImageSrc> {
+pub(crate) fn logo_src() -> Option<ImageSrc> {
     static DECODED: OnceLock<Option<(u32, u32, Vec<u8>)>> = OnceLock::new();
     let data = DECODED.get_or_init(|| {
         image::load_from_memory(LOGO_PNG).ok().map(|img| {
