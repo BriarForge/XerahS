@@ -112,6 +112,69 @@ pub fn encode_image_rgba(
     Ok(out.into_inner())
 }
 
+/// Uploads file bytes using a validated ShareX `.sxcu` custom uploader config
+/// and extracts the resulting URL via `extract_sxcu_url`.
+pub fn upload_sxcu(
+    cfg: &xerahs_core::uploads::CustomUploaderConfig,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<String, PlatformError> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return Ok(format!("https://headless.invalid/{filename}"));
+    }
+    let url = cfg.request_url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(PlatformError::PermissionDenied(
+            "RequestURL must use http:// or https://".to_owned(),
+        ));
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("xerahs-up-{}-{ts}.bin", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| PlatformError::Io(e.to_string()))?;
+
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args(["-sS", "--fail-with-body", "-X", cfg.request_method.as_str()]);
+    for (k, v) in &cfg.headers {
+        cmd.args(["-H", &format!("{k}: {v}")]);
+    }
+    if cfg.body.eq_ignore_ascii_case("Binary") {
+        cmd.args(["--data-binary", &format!("@{}", tmp.display())]);
+    } else {
+        for (k, v) in &cfg.arguments {
+            cmd.args(["-F", &format!("{k}={v}")]);
+        }
+        let field = if cfg.file_form_name.trim().is_empty() {
+            "file"
+        } else {
+            cfg.file_form_name.trim()
+        };
+        cmd.args([
+            "-F",
+            &format!("{field}=@{};filename={filename}", tmp.display()),
+        ]);
+    }
+    cmd.arg(url);
+
+    let out = cmd.output();
+    let _ = std::fs::remove_file(&tmp);
+
+    let out = out.map_err(|e| PlatformError::Unavailable(format!("curl unavailable: {e}")))?;
+    let body = String::from_utf8_lossy(&out.stdout).into_owned();
+    if !out.status.success() {
+        let err_msg = String::from_utf8_lossy(&out.stderr);
+        return Err(PlatformError::Io(format!(
+            "upload HTTP failure: {} {}",
+            body.trim(),
+            err_msg.trim()
+        )));
+    }
+    xerahs_core::uploads::extract_sxcu_url(&cfg.url_template, &body)
+        .ok_or_else(|| PlatformError::Io("upload succeeded but URL template matched nothing".to_owned()))
+}
+
 /// Returns the active OS capture backend (or headless fallback in test environments).
 pub fn default_capture_backend() -> Box<dyn CaptureBackend> {
     if std::env::var_os("XERAHS_HEADLESS").is_none() {

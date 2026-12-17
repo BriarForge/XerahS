@@ -82,6 +82,73 @@ fn settings_config_path() -> Option<PathBuf> {
     Some(config_dir()?.join("settings.json"))
 }
 
+fn destinations_config_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("destinations.json"))
+}
+
+fn history_config_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("history.json"))
+}
+
+fn load_persisted_destinations() -> Vec<UploadDestination> {
+    let Some(path) = destinations_config_path() else {
+        return UploadDestination::defaults();
+    };
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(list) = serde_json::from_str::<Vec<UploadDestination>>(&raw) {
+            if !list.is_empty() {
+                return list;
+            }
+        }
+    }
+    UploadDestination::defaults()
+}
+
+fn persist_destinations(list: &[UploadDestination]) {
+    let Some(path) = destinations_config_path() else {
+        return;
+    };
+    if let Err(err) = write_private_json_atomic(&path, &list) {
+        log::warn!("failed to persist destinations to {}: {err}", path.display());
+    }
+}
+
+fn load_persisted_history() -> HistoryStore {
+    let Some(path) = history_config_path() else {
+        return seed_history();
+    };
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(store) = serde_json::from_str::<HistoryStore>(&raw) {
+            return store;
+        }
+    }
+    seed_history()
+}
+
+fn persist_history(history: &HistoryStore) {
+    let Some(path) = history_config_path() else {
+        return;
+    };
+    if let Err(err) = write_private_json_atomic(&path, history) {
+        log::warn!("failed to persist history to {}: {err}", path.display());
+    }
+}
+
+fn seed_history() -> HistoryStore {
+    let mut history = HistoryStore::new(500);
+    history.push(HistoryEntry {
+        id: "seed-1".to_owned(),
+        timestamp: "2026-12-17 08:00:00".to_owned(),
+        filename: "20261217T0800_welcome.png".to_owned(),
+        file_path: Some("~/Pictures/XerahS/20261217T0800_welcome.png".to_owned()),
+        url: None,
+        width: 1920,
+        height: 1080,
+        kind: "Region".to_owned(),
+    });
+    history
+}
+
 fn load_persisted_settings() -> ApplicationSettings {
     let Some(path) = settings_config_path() else {
         return ApplicationSettings::default();
@@ -305,17 +372,7 @@ pub struct AppStoreState {
 impl Default for AppStoreState {
     fn default() -> Self {
         let (w, h, rgba) = make_sample_canvas(320, 200);
-        let mut history = HistoryStore::new(500);
-        history.push(HistoryEntry {
-            id: "seed-1".to_owned(),
-            timestamp: "2026-12-17 08:00:00".to_owned(),
-            filename: "20261217T0800_welcome.png".to_owned(),
-            file_path: Some("~/Pictures/XerahS/20261217T0800_welcome.png".to_owned()),
-            url: None,
-            width: 1920,
-            height: 1080,
-            kind: "Region".to_owned(),
-        });
+        let history = load_persisted_history();
         let canvas_image_src = ImageSrc::rgba(w, h, rgba.clone());
         Self {
             settings: load_persisted_settings(),
@@ -334,7 +391,7 @@ impl Default for AppStoreState {
             history,
             undo_banner: UndoBannerState::Hidden,
             workflows: load_persisted_workflows(),
-            destinations: UploadDestination::defaults(),
+            destinations: load_persisted_destinations(),
             last_pipeline: None,
             status_override: None,
             search_query: String::new(),
@@ -774,6 +831,59 @@ pub fn editor_copy_image() {
         state().update(|s| {
             s.status_override = Some(format!("Copied {w}x{h} image to clipboard"));
         });
+    }
+}
+
+pub fn editor_upload_image() {
+    let (w, h, rgba, sxcu, copy_url) = state().with_untracked(|s| {
+        let sxcu = s
+            .destinations
+            .iter()
+            .find(|d| d.is_default && d.enabled)
+            .and_then(|d| d.sxcu.clone())
+            .or_else(|| s.destinations.iter().find_map(|d| d.sxcu.clone()));
+        (
+            s.canvas_width,
+            s.canvas_height,
+            s.canvas_rgba.clone(),
+            sxcu,
+            s.settings.copy_url_after_upload,
+        )
+    });
+    let Some(cfg) = sxcu else {
+        state().update(|s| {
+            s.status_override = Some(
+                "No .sxcu uploader configured — import one on the Destinations page".to_owned(),
+            );
+        });
+        return;
+    };
+    let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) else {
+        return;
+    };
+    let fname = format!("xerahs-{}.png", Local::now().format("%Y%m%dT%H%M%S"));
+    match xerahs_platform::upload_sxcu(&cfg, &fname, &png) {
+        Ok(url) => {
+            if copy_url {
+                let _ = xerahs_platform::default_clipboard_backend().set_text(&url);
+            }
+            let mut hist_snap = None;
+            state().update(|s| {
+                if let Some(first) = s.history.entries.first_mut() {
+                    first.url = Some(url.clone());
+                }
+                hist_snap = Some(s.history.clone());
+                s.status_override = Some(format!("Uploaded → {url}"));
+            });
+            if let Some(h) = hist_snap {
+                persist_history(&h);
+            }
+        }
+        Err(err) => {
+            state().update(|s| {
+                s.status_override = Some(format!("Upload failed: {err}"));
+            });
+        }
     }
 }
 
@@ -1277,6 +1387,7 @@ pub fn destinations() -> Vec<UploadDestination> {
 }
 
 pub fn set_default_destination(id: &str) {
+    let mut snap = Vec::new();
     state().update(|s| {
         for d in &mut s.destinations {
             d.is_default = d.id == id;
@@ -1285,7 +1396,9 @@ pub fn set_default_destination(id: &str) {
             }
         }
         s.status_override = Some(format!("Default upload destination set to {id}"));
+        snap = s.destinations.clone();
     });
+    persist_destinations(&snap);
 }
 
 pub fn sxcu_draft() -> String {
@@ -1300,6 +1413,7 @@ pub fn import_sxcu_draft() {
     let raw = state().with_untracked(|s| s.sxcu_draft.clone());
     match xerahs_core::uploads::parse_sxcu(&raw) {
         Ok(cfg) => {
+            let mut snap = Vec::new();
             state().update(|s| {
                 let slug = cfg
                     .name
@@ -1320,7 +1434,9 @@ pub fn import_sxcu_draft() {
                 });
                 s.sxcu_draft.clear();
                 s.status_override = Some(format!("Imported .sxcu uploader '{}'", cfg.name));
+                snap = s.destinations.clone();
             });
+            persist_destinations(&snap);
         }
         Err(err) => {
             state().update(|s| {
