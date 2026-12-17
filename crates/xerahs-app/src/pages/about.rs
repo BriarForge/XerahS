@@ -427,12 +427,6 @@ pub fn about_page() -> impl IntoElement {
                                         "Check for Updates",
                                         None,
                                         store::check_for_updates,
-                                    ))
-                                    .child(ui::secondary_btn_id(
-                                        "about-preview-restart-fx",
-                                        "Stage & Preview Restart Effect",
-                                        None,
-                                        store::stage_preview_update,
                                     )),
                             ),
                     )
