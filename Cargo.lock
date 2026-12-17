@@ -3905,6 +3905,7 @@ dependencies = [
  "image",
  "serde_json",
  "thiserror",
+ "xerahs-core",
 ]
 
 [[package]]
