@@ -18,14 +18,16 @@ fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
     // Consolidated Home + History view opens immediately on launch
     app.wait_for("20261217T0800_welcome.png").unwrap();
 
-    // Consolidated History on main view: optimistic delete -> empty state -> undo restore -> List/Grid switch
+    // Consolidated History on main view: optimistic delete -> empty state -> undo restore -> Grid+Preview & List+Preview
     app.press("id:delete-seed-1").unwrap();
     app.wait_for("No captures yet").unwrap();
     app.wait_for("Deleted 20261217T0800_welcome.png").unwrap();
     app.press("id:cmd-undo-history-delete").unwrap();
     app.wait_for("20261217T0800_welcome.png").unwrap();
-    app.press("id:history-view-list").unwrap();
-    app.wait_for("20261217T0800_welcome.png").unwrap();
+    app.press("id:history-view-grid-preview").unwrap();
+    app.wait_for("Open in Editor").unwrap();
+    app.press("id:history-view-list-preview").unwrap();
+    app.wait_for("Open in Editor").unwrap();
     app.press("id:history-view-grid").unwrap();
 
     // Image Editor: full-viewport interactive Canvas, typed tool tabs, zoom, effects, undo/redo, save

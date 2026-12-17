@@ -632,7 +632,8 @@ pub fn hotkey_from_key_event(ev: &KeyEvent) -> (Option<String>, bool) {
 pub enum HistoryViewMode {
     #[default]
     Grid,
-    List,
+    GridPreview,
+    ListPreview,
 }
 
 /// Media filter pill for the consolidated History timeline.
@@ -666,6 +667,7 @@ pub struct AppStoreState {
     pub history: HistoryStore,
     pub history_view_mode: HistoryViewMode,
     pub history_filter: HistoryFilter,
+    pub selected_history_id: Option<String>,
     pub undo_banner: UndoBannerState,
     pub destinations: Vec<UploadDestination>,
     pub routing: RoutingTable,
@@ -709,6 +711,7 @@ impl Default for AppStoreState {
             history,
             history_view_mode: HistoryViewMode::Grid,
             history_filter: HistoryFilter::All,
+            selected_history_id: None,
             undo_banner: UndoBannerState::Hidden,
             destinations: load_persisted_destinations(),
             routing: load_persisted_routing(),
@@ -2067,6 +2070,51 @@ pub fn history_filter() -> HistoryFilter {
 
 pub fn set_history_filter(filter: HistoryFilter) {
     state().update(|s| s.history_filter = filter);
+}
+
+pub fn selected_history_id() -> Option<String> {
+    state().with(|s| s.selected_history_id.clone())
+}
+
+pub fn select_history_entry(id: String) {
+    state().update(|s| s.selected_history_id = Some(id));
+}
+
+pub fn selected_history_entry() -> Option<HistoryEntry> {
+    let entries = history_entries();
+    let sel = selected_history_id();
+    sel.and_then(|id| entries.iter().find(|e| e.id == id).cloned())
+        .or_else(|| entries.into_iter().next())
+}
+
+/// Decodes and caches a larger preview (`<= 1200x800`) for the split-pane Preview inspector.
+pub fn history_full_preview(file_path: Option<&str>) -> Option<ImageSrc> {
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        return None;
+    }
+    let raw_path = file_path?;
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Option<ImageSrc>>>,
+    > = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(raw_path) {
+            return hit.clone();
+        }
+    }
+    let expanded = expand_tilde(raw_path);
+    let loaded = image::open(&expanded).ok().map(|img| {
+        let resized = img.thumbnail(1200, 800).to_rgba8();
+        let (w, h) = resized.dimensions();
+        ImageSrc::rgba(w, h, resized.into_raw())
+    });
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 40 {
+            guard.clear();
+        }
+        guard.insert(raw_path.to_owned(), loaded.clone());
+    }
+    loaded
 }
 
 pub fn search_query() -> String {

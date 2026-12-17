@@ -2,7 +2,7 @@
 //! on top of the live searchable thumbnail-grid / list History view with Optimistic Undo.
 
 use nsh_base::{button, theme};
-use nsh_core::prelude::*;
+use nsh_core::{element::open_url, prelude::*};
 use xerahs_core::state::{AppCommand, CaptureSettingKey, UndoBannerState};
 
 use crate::{
@@ -110,10 +110,16 @@ fn header_toolbar() -> impl IntoElement {
                     || store::set_history_view_mode(HistoryViewMode::Grid),
                 ))
                 .child(pill_toggle(
-                    "history-view-list",
-                    "List",
-                    || store::history_view_mode() == HistoryViewMode::List,
-                    || store::set_history_view_mode(HistoryViewMode::List),
+                    "history-view-grid-preview",
+                    "Grid + Preview",
+                    || store::history_view_mode() == HistoryViewMode::GridPreview,
+                    || store::set_history_view_mode(HistoryViewMode::GridPreview),
+                ))
+                .child(pill_toggle(
+                    "history-view-list-preview",
+                    "List + Preview",
+                    || store::history_view_mode() == HistoryViewMode::ListPreview,
+                    || store::set_history_view_mode(HistoryViewMode::ListPreview),
                 )),
         )
 }
@@ -300,6 +306,8 @@ fn history_grid_view() -> impl IntoElement {
             |item| item.id.clone(),
             |item, _| {
                 let entry = item.get_untracked();
+                let id_sel = entry.id.clone();
+                let id_border = entry.id.clone();
                 let id_copy = entry.id.clone();
                 let id_reveal = entry.id.clone();
                 let id_edit = entry.id.clone();
@@ -332,14 +340,27 @@ fn history_grid_view() -> impl IntoElement {
                 };
 
                 let mut card = view()
-                    .w(px(244.0))
+                    .w(px(236.0))
                     .p_2p5()
                     .gap_2()
                     .rounded(px(8.0))
                     .bg(move || theme().card)
                     .border_1()
-                    .border_color(move || theme().border)
-                    .child(preview)
+                    .border_color(move || {
+                        if store::selected_history_entry().is_some_and(|e| e.id == id_border) {
+                            theme().primary
+                        } else {
+                            theme().border
+                        }
+                    })
+                    .child(
+                        button()
+                            .test_id(&format!("select-{}", entry.id))
+                            .accessibility_label(format!("Select {}", entry.filename))
+                            .w_full()
+                            .on_press(move || store::select_history_entry(id_sel.clone()))
+                            .child(preview),
+                    )
                     .child(
                         view()
                             .gap_0p5()
@@ -417,6 +438,8 @@ fn history_list_view() -> impl IntoElement {
         |item| item.id.clone(),
         |item, _| {
             let entry = item.get_untracked();
+            let id_sel = entry.id.clone();
+            let id_border = entry.id.clone();
             let id_copy = entry.id.clone();
             let id_reveal = entry.id.clone();
             let id_edit = entry.id.clone();
@@ -429,58 +452,65 @@ fn history_list_view() -> impl IntoElement {
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap_3()
+                .gap_2()
                 .p_2p5()
                 .rounded(px(6.0))
                 .bg(move || theme().card)
                 .border_1()
-                .border_color(move || theme().border)
+                .border_color(move || {
+                    if store::selected_history_entry().is_some_and(|e| e.id == id_border) {
+                        theme().primary
+                    } else {
+                        theme().border
+                    }
+                })
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
+                    button()
+                        .test_id(&format!("select-{}", entry.id))
+                        .accessibility_label(format!("Select {}", entry.filename))
                         .flex_1()
                         .min_w_0()
-                        .when_some(thumb, |v, src| {
-                            v.child(
-                                image(src)
-                                    .w(px(56.0))
-                                    .h(px(36.0))
-                                    .object_fit(ResizeMode::Cover)
-                                    .rounded(px(4.0)),
-                            )
-                        })
+                        .on_press(move || store::select_history_entry(id_sel.clone()))
                         .child(
                             view()
-                                .gap_0p5()
+                                .flex_row()
+                                .items_center()
+                                .gap_2p5()
                                 .flex_1()
                                 .min_w_0()
+                                .when_some(thumb, |v, src| {
+                                    v.child(
+                                        image(src)
+                                            .w(px(48.0))
+                                            .h(px(34.0))
+                                            .object_fit(ResizeMode::Cover)
+                                            .rounded(px(4.0)),
+                                    )
+                                })
                                 .child(
-                                    text(entry.filename.clone())
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(move || theme().foreground)
-                                        .truncate(),
-                                )
-                                .child(
-                                    text(move || {
-                                        let cur = item.get();
-                                        if let Some(ref u) = cur.url {
-                                            format!(
-                                                "{} · {}×{} · {} · {u}",
-                                                cur.kind, cur.width, cur.height, cur.timestamp
-                                            )
-                                        } else {
-                                            format!(
-                                                "{} · {}×{} · {}",
-                                                cur.kind, cur.width, cur.height, cur.timestamp
-                                            )
-                                        }
-                                    })
-                                    .text_size(px(11.0))
-                                    .text_color(move || theme().muted_foreground)
-                                    .truncate(),
+                                    view()
+                                        .gap_0p5()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            text(entry.filename.clone())
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(move || theme().foreground)
+                                                .truncate(),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                let cur = item.get();
+                                                format!(
+                                                    "{} · {}×{} · {}",
+                                                    cur.kind, cur.width, cur.height, cur.timestamp
+                                                )
+                                            })
+                                            .text_size(px(11.0))
+                                            .text_color(move || theme().muted_foreground)
+                                            .truncate(),
+                                        ),
                                 ),
                         ),
                 )
@@ -524,6 +554,159 @@ fn history_list_view() -> impl IntoElement {
     ))
 }
 
+fn preview_pane() -> impl IntoElement {
+    view()
+        .flex_1()
+        .min_w(px(320.0))
+        .p_4()
+        .bg(move || theme().background)
+        .child(dynamic(move || {
+            let Some(entry) = store::selected_history_entry() else {
+                return view()
+                    .flex_1()
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(move || theme().border)
+                    .bg(move || theme().card)
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        text("Select a capture to preview")
+                            .text_size(px(13.0))
+                            .text_color(move || theme().muted_foreground),
+                    )
+                    .into_element();
+            };
+
+            let id_copy = entry.id.clone();
+            let id_reveal = entry.id.clone();
+            let id_edit = entry.id.clone();
+            let id_del = entry.id.clone();
+            let img_src = store::history_full_preview(entry.file_path.as_deref());
+            let url_opt = entry.url.clone();
+            let has_url = url_opt.is_some();
+
+            let visual: AnyElement = if let Some(src) = img_src {
+                image(src)
+                    .flex_1()
+                    .w_full()
+                    .h_full()
+                    .object_fit(ResizeMode::Contain)
+                    .into_element()
+            } else {
+                view()
+                    .flex_1()
+                    .w_full()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        text(format!("{} · {}×{}", entry.kind, entry.width, entry.height))
+                            .text_size(px(13.0))
+                            .text_color(move || theme().muted_foreground),
+                    )
+                    .into_element()
+            };
+
+            let mut meta = view()
+                .gap_1()
+                .child(
+                    text(entry.filename.clone())
+                        .test_id("preview-pane-filename")
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || theme().foreground)
+                        .truncate(),
+                )
+                .child(
+                    text(format!(
+                        "{} · {}×{} · {}",
+                        entry.kind, entry.width, entry.height, entry.timestamp
+                    ))
+                    .text_size(px(12.0))
+                    .text_color(move || theme().muted_foreground),
+                );
+
+            if let Some(ref p) = entry.file_path {
+                meta = meta.child(
+                    text(p.clone())
+                        .text_size(px(11.0))
+                        .text_color(move || theme().muted_foreground)
+                        .truncate(),
+                );
+            }
+            if let Some(u) = url_opt {
+                let u_open = u.clone();
+                meta = meta.child(
+                    button()
+                        .on_press(move || {
+                            let _ = open_url(&u_open);
+                        })
+                        .hover(|s| s.opacity(0.8))
+                        .child(
+                            text(u)
+                                .text_size(px(12.0))
+                                .underline()
+                                .text_color(move || theme().primary)
+                                .truncate(),
+                        ),
+                );
+            }
+
+            view()
+                .flex_1()
+                .gap_3()
+                .p_4()
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(move || theme().border)
+                .bg(move || theme().card)
+                .child(
+                    view()
+                        .flex_1()
+                        .min_h(px(220.0))
+                        .p_2()
+                        .rounded(px(6.0))
+                        .bg(move || theme().muted)
+                        .items_center()
+                        .justify_center()
+                        .child(visual),
+                )
+                .child(meta)
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(ui::primary_btn_id(
+                            "preview-copy",
+                            if has_url { "Copy URL" } else { "Copy Path" },
+                            None,
+                            move || store::history_copy_target(&id_copy),
+                        ))
+                        .child(ui::secondary_btn_id(
+                            "preview-reveal",
+                            "Reveal",
+                            None,
+                            move || store::history_reveal(&id_reveal),
+                        ))
+                        .child(ui::secondary_btn_id(
+                            "preview-edit",
+                            "Open in Editor",
+                            None,
+                            move || store::history_open_in_editor(&id_edit),
+                        ))
+                        .child(ui::danger_btn(
+                            "preview-delete".to_owned(),
+                            "Delete",
+                            "Delete selected capture",
+                            move || store::remove_history_entry(&id_del),
+                        )),
+                )
+                .into_element()
+        }))
+}
+
 pub fn capture_page() -> impl IntoElement {
     view()
         .flex_1()
@@ -532,26 +715,88 @@ pub fn capture_page() -> impl IntoElement {
         .child(filter_and_pipeline_bar())
         .child(undo_banner())
         .child(
-            scroll().flex_1().child(
-                view()
-                    .p_4()
-                    .gap_3()
-                    .child(when(
-                        || store::history_entries().is_empty(),
-                        || {
-                            ui::empty_state(
-                                "No captures yet",
-                                "Take a region or screen capture to populate your consolidated history.",
-                                "empty-capture-cta",
-                                "Capture Region",
-                                || store::dispatch(AppCommand::CaptureRegion),
-                            )
-                        },
-                    ))
-                    .child(dynamic(move || match store::history_view_mode() {
-                        HistoryViewMode::Grid => history_grid_view().into_element(),
-                        HistoryViewMode::List => history_list_view().into_element(),
-                    })),
-            ),
+            view()
+                .flex_1()
+                .child(dynamic(move || match store::history_view_mode() {
+                    HistoryViewMode::Grid => scroll()
+                        .flex_1()
+                        .child(
+                            view()
+                                .p_4()
+                                .gap_3()
+                                .child(when(
+                                    || store::history_entries().is_empty(),
+                                    || {
+                                        ui::empty_state(
+                                            "No captures yet",
+                                            "Take a region or screen capture to populate your consolidated history.",
+                                            "empty-capture-cta",
+                                            "Capture Region",
+                                            || store::dispatch(AppCommand::CaptureRegion),
+                                        )
+                                    },
+                                ))
+                                .child(history_grid_view()),
+                        )
+                        .into_element(),
+                    HistoryViewMode::GridPreview => view()
+                        .flex_1()
+                        .flex_row()
+                        .child(
+                            scroll()
+                                .w(px(520.0))
+                                .border_r_1()
+                                .border_color(move || theme().border)
+                                .child(
+                                    view()
+                                        .p_4()
+                                        .gap_3()
+                                        .child(when(
+                                            || store::history_entries().is_empty(),
+                                            || {
+                                                ui::empty_state(
+                                                    "No captures yet",
+                                                    "Take a region or screen capture to populate your consolidated history.",
+                                                    "empty-capture-cta",
+                                                    "Capture Region",
+                                                    || store::dispatch(AppCommand::CaptureRegion),
+                                                )
+                                            },
+                                        ))
+                                        .child(history_grid_view()),
+                                ),
+                        )
+                        .child(preview_pane())
+                        .into_element(),
+                    HistoryViewMode::ListPreview => view()
+                        .flex_1()
+                        .flex_row()
+                        .child(
+                            scroll()
+                                .w(px(380.0))
+                                .border_r_1()
+                                .border_color(move || theme().border)
+                                .child(
+                                    view()
+                                        .p_3()
+                                        .gap_2()
+                                        .child(when(
+                                            || store::history_entries().is_empty(),
+                                            || {
+                                                ui::empty_state(
+                                                    "No captures yet",
+                                                    "Take a region or screen capture to populate your consolidated history.",
+                                                    "empty-capture-cta",
+                                                    "Capture Region",
+                                                    || store::dispatch(AppCommand::CaptureRegion),
+                                                )
+                                            },
+                                        ))
+                                        .child(history_list_view()),
+                                ),
+                        )
+                        .child(preview_pane())
+                        .into_element(),
+                })),
         )
 }
