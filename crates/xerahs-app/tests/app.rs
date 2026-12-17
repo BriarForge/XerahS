@@ -195,4 +195,11 @@ fn multi_instance_destinations_and_file_routing_flow() {
     app.wait_for("Added extension route .md → img.fish").unwrap();
     app.wait_for("Extension .md → img.fish  (https://img.fish/up)")
         .unwrap();
+
+    // About page: two-column layout, runtime versions, links, and Copy System Info
+    app.press("id:nav-about").unwrap();
+    app.wait_for("Dependencies & Runtime").unwrap();
+    app.wait_for("Copy System Info").unwrap();
+    app.press("id:about-copy-sysinfo").unwrap();
+    app.wait_for("Copied!").unwrap();
 }

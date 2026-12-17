@@ -12,6 +12,7 @@ pub enum Route {
     Destinations,
     Tools,
     Settings,
+    About,
 }
 
 impl Route {
@@ -23,6 +24,7 @@ impl Route {
         Route::Destinations,
         Route::Tools,
         Route::Settings,
+        Route::About,
     ];
 
     pub fn id(self) -> &'static str {
@@ -34,6 +36,7 @@ impl Route {
             Route::Destinations => "nav-destinations",
             Route::Tools => "nav-tools",
             Route::Settings => "nav-settings",
+            Route::About => "nav-about",
         }
     }
 
@@ -46,6 +49,7 @@ impl Route {
             Route::Destinations => "Destinations",
             Route::Tools => "Tools",
             Route::Settings => "Settings",
+            Route::About => "About",
         }
     }
 
@@ -60,6 +64,7 @@ impl Route {
                 Route::Destinations => "⌘5",
                 Route::Tools => "⌘6",
                 Route::Settings => "⌘,",
+                Route::About => "⌘I",
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -72,6 +77,7 @@ impl Route {
                 Route::Destinations => "Ctrl+5",
                 Route::Tools => "Ctrl+6",
                 Route::Settings => "Ctrl+,",
+                Route::About => "Ctrl+I",
             }
         }
     }
@@ -85,6 +91,7 @@ impl Route {
             Route::Destinations => "Local folders and configured upload destinations",
             Route::Tools => "SHA-256 hash calculator and step sequence utilities",
             Route::Settings => "Filename patterns, capture behavior, and editor preferences",
+            Route::About => "Version, runtime, dependencies, links, and storage",
         }
     }
 }

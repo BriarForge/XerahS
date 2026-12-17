@@ -112,6 +112,7 @@ fn active_page() -> impl IntoElement {
         ))
         .child(when(move || nav::current() == Route::Tools, pages::tools_page))
         .child(when(move || nav::current() == Route::Settings, pages::settings_page))
+        .child(when(move || nav::current() == Route::About, pages::about_page))
 }
 
 fn status_bar() -> impl IntoElement {

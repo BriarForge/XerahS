@@ -45,6 +45,7 @@ pub fn App() -> impl IntoElement {
                 MenuItem::new("History").on_select(|| nav::go(nav::Route::History)),
                 MenuItem::new("Workflows & Hotkeys").on_select(|| nav::go(nav::Route::Workflows)),
                 MenuItem::new("Settings").on_select(|| nav::go(nav::Route::Settings)),
+                MenuItem::new("About XerahS").on_select(|| nav::go(nav::Route::About)),
             ]),
     );
 
@@ -56,6 +57,7 @@ pub fn App() -> impl IntoElement {
     on_key("mod+5", |_| nav::go(nav::Route::Destinations));
     on_key("mod+6", |_| nav::go(nav::Route::Tools));
     on_key("mod+,", |_| nav::go(nav::Route::Settings));
+    on_key("mod+i", |_| nav::go(nav::Route::About));
     on_key("mod+z", |_| store::dispatch(AppCommand::EditorUndo));
     on_key("mod+shift+z", |_| store::dispatch(AppCommand::EditorRedo));
     on_key("mod+s", |_| store::dispatch(AppCommand::EditorSave));

@@ -1,5 +1,6 @@
 //! Feature pages for XerahS (each page depends only on `store` and `ui`).
 
+mod about;
 mod capture;
 mod destinations;
 mod editor;
@@ -9,6 +10,7 @@ mod settings;
 mod tools;
 mod workflows;
 
+pub use about::about_page;
 pub use capture::capture_page;
 pub use destinations::destinations_page;
 pub use editor::editor_page;
