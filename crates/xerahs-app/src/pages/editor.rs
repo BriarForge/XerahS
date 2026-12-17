@@ -95,6 +95,26 @@ pub fn editor_page() -> impl IntoElement {
                             None,
                             || store::set_pin_window_open(true),
                         ))
+                        .child(when(store::has_pending_editor_pipeline, || {
+                            nsh_base::button()
+                                .test_id("editor-finish-capture")
+                                .accessibility_label("Finish annotating and run post-capture actions")
+                                .h(px(28.0))
+                                .px_3()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(6.0))
+                                .bg(move || theme().primary)
+                                .hover(|s| s.bg(move || theme().primary.opacity(0.9)))
+                                .active(|s| s.bg(move || theme().primary.opacity(0.8)))
+                                .on_press(store::editor_finish_capture)
+                                .child(
+                                    text(store::pending_editor_finish_label)
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || theme().primary_foreground),
+                                )
+                        }))
                         .child(ui::command_primary_btn(AppCommand::EditorSave, || {
                             store::dispatch(AppCommand::EditorSave);
                         })),

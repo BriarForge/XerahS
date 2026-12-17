@@ -1546,3 +1546,447 @@ pub fn flip_vertical_rgba(rgba: &mut [u8], width: u32, height: u32) {
         left[top..top + row_bytes].swap_with_slice(&mut right[..row_bytes]);
     }
 }
+
+fn parse_hex_rgba(hex: &str, default_rgb: (u8, u8, u8)) -> (u8, u8, u8, u8) {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&s[0..2], 16),
+            u8::from_str_radix(&s[2..4], 16),
+            u8::from_str_radix(&s[4..6], 16),
+        ) {
+            return (r, g, b, 255);
+        }
+    } else if s.len() == 8 {
+        if let (Ok(r), Ok(g), Ok(b), Ok(a)) = (
+            u8::from_str_radix(&s[0..2], 16),
+            u8::from_str_radix(&s[2..4], 16),
+            u8::from_str_radix(&s[4..6], 16),
+            u8::from_str_radix(&s[6..8], 16),
+        ) {
+            return (r, g, b, a);
+        }
+    }
+    (default_rgb.0, default_rgb.1, default_rgb.2, 255)
+}
+
+#[inline]
+fn blend_px(buf: &mut [u8], w: i32, h: i32, x: i32, y: i32, r: u8, g: u8, b: u8, a: f64) {
+    if x < 0 || y < 0 || x >= w || y >= h || a <= 0.0 {
+        return;
+    }
+    let idx = ((y as usize) * (w as usize) + (x as usize)) * 4;
+    if idx + 3 >= buf.len() {
+        return;
+    }
+    let alpha = a.clamp(0.0, 1.0);
+    let inv = 1.0 - alpha;
+    buf[idx] = ((r as f64) * alpha + (buf[idx] as f64) * inv).round() as u8;
+    buf[idx + 1] = ((g as f64) * alpha + (buf[idx + 1] as f64) * inv).round() as u8;
+    buf[idx + 2] = ((b as f64) * alpha + (buf[idx + 2] as f64) * inv).round() as u8;
+    buf[idx + 3] = 255;
+}
+
+fn fill_rect_rgba(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    r: u8,
+    g: u8,
+    b: u8,
+    a: f64,
+) {
+    let lx = (x0.min(x1).floor() as i32).max(0);
+    let rx = (x0.max(x1).ceil() as i32).min(w);
+    let ty = (y0.min(y1).floor() as i32).max(0);
+    let by = (y0.max(y1).ceil() as i32).min(h);
+    for y in ty..by {
+        for x in lx..rx {
+            blend_px(buf, w, h, x, y, r, g, b, a);
+        }
+    }
+}
+
+fn draw_thick_segment(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    stroke: f64,
+    r: u8,
+    g: u8,
+    b: u8,
+    a: f64,
+) {
+    let radius = (stroke * 0.5).max(1.0);
+    let pad = radius.ceil() as i32 + 1;
+    let min_x = (x0.min(x1).floor() as i32 - pad).max(0);
+    let max_x = (x0.max(x1).ceil() as i32 + pad).min(w - 1);
+    let min_y = (y0.min(y1).floor() as i32 - pad).max(0);
+    let max_y = (y0.max(y1).ceil() as i32 + pad).min(h - 1);
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let len2 = dx * dx + dy * dy;
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let px = x as f64 + 0.5;
+            let py = y as f64 + 0.5;
+            let t = if len2 < 1e-6 {
+                0.0
+            } else {
+                (((px - x0) * dx + (py - y0) * dy) / len2).clamp(0.0, 1.0)
+            };
+            let cx = x0 + t * dx;
+            let cy = y0 + t * dy;
+            let dist = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+            if dist <= radius + 0.5 {
+                let cov = (radius + 0.5 - dist).clamp(0.0, 1.0);
+                blend_px(buf, w, h, x, y, r, g, b, a * cov);
+            }
+        }
+    }
+}
+
+fn fill_triangle(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    p0: (f64, f64),
+    p1: (f64, f64),
+    p2: (f64, f64),
+    r: u8,
+    g: u8,
+    b: u8,
+    a: f64,
+) {
+    let min_x = (p0.0.min(p1.0).min(p2.0).floor() as i32).max(0);
+    let max_x = (p0.0.max(p1.0).max(p2.0).ceil() as i32).min(w - 1);
+    let min_y = (p0.1.min(p1.1).min(p2.1).floor() as i32).max(0);
+    let max_y = (p0.1.max(p1.1).max(p2.1).ceil() as i32).min(h - 1);
+    let edge = |ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64| -> f64 {
+        (cx - ax) * (by - ay) - (cy - ay) * (bx - ax)
+    };
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let px = x as f64 + 0.5;
+            let py = y as f64 + 0.5;
+            let e0 = edge(p0.0, p0.1, p1.0, p1.1, px, py);
+            let e1 = edge(p1.0, p1.1, p2.0, p2.1, px, py);
+            let e2 = edge(p2.0, p2.1, p0.0, p0.1, px, py);
+            if (e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0) || (e0 <= 0.0 && e1 <= 0.0 && e2 <= 0.0) {
+                blend_px(buf, w, h, x, y, r, g, b, a);
+            }
+        }
+    }
+}
+
+fn draw_circle_filled(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    r: u8,
+    g: u8,
+    b: u8,
+    a: f64,
+) {
+    let min_x = ((cx - radius).floor() as i32 - 1).max(0);
+    let max_x = ((cx + radius).ceil() as i32 + 1).min(w - 1);
+    let min_y = ((cy - radius).floor() as i32 - 1).max(0);
+    let max_y = ((cy + radius).ceil() as i32 + 1).min(h - 1);
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
+            if d <= radius + 0.5 {
+                let cov = (radius + 0.5 - d).clamp(0.0, 1.0);
+                blend_px(buf, w, h, x, y, r, g, b, a * cov);
+            }
+        }
+    }
+}
+
+fn glyph_5x7(ch: char) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
+        '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+        ':' => [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00],
+        _ => [0x00; 7],
+    }
+}
+
+fn draw_bitmap_text(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    text: &str,
+    x0: i32,
+    y0: i32,
+    scale: i32,
+    r: u8,
+    g: u8,
+    b: u8,
+    a: f64,
+) {
+    let sc = scale.max(1);
+    for (ci, ch) in text.chars().enumerate() {
+        let rows = glyph_5x7(ch);
+        let gx = x0 + (ci as i32) * 6 * sc;
+        for (ry, bits) in rows.iter().enumerate() {
+            for rx in 0..5 {
+                if (bits >> (4 - rx)) & 1 == 1 {
+                    for sy in 0..sc {
+                        for sx in 0..sc {
+                            blend_px(buf, w, h, gx + rx * sc + sx, y0 + (ry as i32) * sc + sy, r, g, b, a);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Flattens all vector [`RectAnnotation`] layers onto a copy of `base_rgba` so saved,
+/// copied, and uploaded PNG/JPEG/WEBP images include every drawn arrow, rectangle,
+/// ellipse, line, highlight, spotlight, step badge, and text annotation.
+pub fn flatten_annotations_rgba(
+    base_rgba: &[u8],
+    width: u32,
+    height: u32,
+    annotations: &[RectAnnotation],
+    step_style: &str,
+) -> Vec<u8> {
+    let mut out = base_rgba.to_vec();
+    if annotations.is_empty() || width == 0 || height == 0 {
+        return out;
+    }
+    let w = width as i32;
+    let h = height as i32;
+
+    for ann in annotations {
+        let (sr, sg, sb, sa) = parse_hex_rgba(&ann.stroke_color, (239, 68, 68));
+        let alpha = (sa as f64 / 255.0) * ann.opacity.clamp(0.0, 1.0);
+        let sw = ann.stroke_width.max(1.0);
+
+        match &ann.kind {
+            AnnotationKind::Rectangle => {
+                if !ann.fill_color.eq_ignore_ascii_case("transparent") && !ann.fill_color.is_empty() {
+                    let (fr, fg, fb, fa) = parse_hex_rgba(&ann.fill_color, (239, 68, 68));
+                    let fa_f = (fa as f64 / 255.0) * ann.opacity.clamp(0.0, 1.0);
+                    fill_rect_rgba(&mut out, w, h, ann.left, ann.top, ann.right, ann.bottom, fr, fg, fb, fa_f);
+                }
+                draw_thick_segment(&mut out, w, h, ann.left, ann.top, ann.right, ann.top, sw, sr, sg, sb, alpha);
+                draw_thick_segment(&mut out, w, h, ann.right, ann.top, ann.right, ann.bottom, sw, sr, sg, sb, alpha);
+                draw_thick_segment(&mut out, w, h, ann.right, ann.bottom, ann.left, ann.bottom, sw, sr, sg, sb, alpha);
+                draw_thick_segment(&mut out, w, h, ann.left, ann.bottom, ann.left, ann.top, sw, sr, sg, sb, alpha);
+            }
+            AnnotationKind::Ellipse => {
+                let cx = (ann.left + ann.right) * 0.5;
+                let cy = (ann.top + ann.bottom) * 0.5;
+                let rx = ((ann.right - ann.left).abs() * 0.5).max(1.0);
+                let ry = ((ann.bottom - ann.top).abs() * 0.5).max(1.0);
+                let steps = ((rx + ry) * 2.0).clamp(48.0, 360.0) as usize;
+                let mut prev = (cx + rx, cy);
+                for i in 1..=steps {
+                    let theta = (i as f64 / steps as f64) * std::f64::consts::TAU;
+                    let cur = (cx + rx * theta.cos(), cy + ry * theta.sin());
+                    draw_thick_segment(&mut out, w, h, prev.0, prev.1, cur.0, cur.1, sw, sr, sg, sb, alpha);
+                    prev = cur;
+                }
+            }
+            AnnotationKind::Line { x0, y0, x1, y1 } => {
+                draw_thick_segment(&mut out, w, h, *x0, *y0, *x1, *y1, sw, sr, sg, sb, alpha);
+            }
+            AnnotationKind::Arrow { x0, y0, x1, y1 } => {
+                draw_thick_segment(&mut out, w, h, *x0, *y0, *x1, *y1, sw, sr, sg, sb, alpha);
+                let dx = x1 - x0;
+                let dy = y1 - y0;
+                let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                let ux = dx / len;
+                let uy = dy / len;
+                let head = (sw * 4.0).clamp(12.0, 34.0);
+                let wing = head * 0.52;
+                let bx = x1 - ux * head;
+                let by = y1 - uy * head;
+                let p1 = (bx - uy * wing, by + ux * wing);
+                let p2 = (bx + uy * wing, by - ux * wing);
+                fill_triangle(&mut out, w, h, (*x1, *y1), p1, p2, sr, sg, sb, alpha);
+            }
+            AnnotationKind::Highlighter => {
+                fill_rect_rgba(
+                    &mut out,
+                    w,
+                    h,
+                    ann.left,
+                    ann.top,
+                    ann.right,
+                    ann.bottom,
+                    250,
+                    204,
+                    21,
+                    0.35 * ann.opacity.clamp(0.0, 1.0),
+                );
+            }
+            AnnotationKind::Spotlight => {
+                let dim = 0.58;
+                fill_rect_rgba(&mut out, w, h, 0.0, 0.0, width as f64, ann.top.max(0.0), 0, 0, 0, dim);
+                fill_rect_rgba(&mut out, w, h, 0.0, ann.bottom, width as f64, height as f64, 0, 0, 0, dim);
+                fill_rect_rgba(&mut out, w, h, 0.0, ann.top, ann.left.max(0.0), ann.bottom, 0, 0, 0, dim);
+                fill_rect_rgba(&mut out, w, h, ann.right, ann.top, width as f64, ann.bottom, 0, 0, 0, dim);
+                draw_thick_segment(&mut out, w, h, ann.left, ann.top, ann.right, ann.top, 2.0, 255, 255, 255, 0.9);
+                draw_thick_segment(&mut out, w, h, ann.right, ann.top, ann.right, ann.bottom, 2.0, 255, 255, 255, 0.9);
+                draw_thick_segment(&mut out, w, h, ann.right, ann.bottom, ann.left, ann.bottom, 2.0, 255, 255, 255, 0.9);
+                draw_thick_segment(&mut out, w, h, ann.left, ann.bottom, ann.left, ann.top, 2.0, 255, 255, 255, 0.9);
+            }
+            AnnotationKind::Step { cx, cy, number } => {
+                let rad = 16.0;
+                draw_circle_filled(&mut out, w, h, *cx, *cy, rad + 2.0, 255, 255, 255, alpha);
+                draw_circle_filled(&mut out, w, h, *cx, *cy, rad, sr, sg, sb, alpha);
+                let label = step_format(*number, step_style);
+                let sc = 2;
+                let tw = (label.len() as i32) * 6 * sc - sc;
+                let th = 7 * sc;
+                draw_bitmap_text(
+                    &mut out,
+                    w,
+                    h,
+                    &label,
+                    (*cx as i32) - tw / 2,
+                    (*cy as i32) - th / 2,
+                    sc,
+                    255,
+                    255,
+                    255,
+                    1.0,
+                );
+            }
+            AnnotationKind::Text { x, y, content } => {
+                let sc = 2;
+                let tw = (content.len().max(1) as i32) * 6 * sc + 12;
+                let th = 7 * sc + 10;
+                fill_rect_rgba(
+                    &mut out,
+                    w,
+                    h,
+                    *x - 6.0,
+                    *y - 5.0,
+                    *x - 6.0 + tw as f64,
+                    *y - 5.0 + th as f64,
+                    15,
+                    23,
+                    42,
+                    0.85 * alpha,
+                );
+                draw_bitmap_text(
+                    &mut out,
+                    w,
+                    h,
+                    content,
+                    *x as i32,
+                    *y as i32,
+                    sc,
+                    255,
+                    255,
+                    255,
+                    alpha,
+                );
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod flatten_tests {
+    use super::*;
+
+    #[test]
+    fn flatten_annotations_draws_arrow_and_rect_into_rgba() {
+        let base = vec![0u8; 64 * 64 * 4];
+        let annotations = vec![
+            RectAnnotation {
+                id: 1,
+                kind: AnnotationKind::Rectangle,
+                left: 10.0,
+                top: 10.0,
+                right: 40.0,
+                bottom: 40.0,
+                stroke_color: "#ff0000".to_owned(),
+                fill_color: "transparent".to_owned(),
+                stroke_width: 4.0,
+                rotation_degrees: 0.0,
+                opacity: 1.0,
+            },
+            RectAnnotation {
+                id: 2,
+                kind: AnnotationKind::Arrow {
+                    x0: 5.0,
+                    y0: 50.0,
+                    x1: 55.0,
+                    y1: 50.0,
+                },
+                left: 5.0,
+                top: 50.0,
+                right: 55.0,
+                bottom: 50.0,
+                stroke_color: "#00ff00".to_owned(),
+                fill_color: "transparent".to_owned(),
+                stroke_width: 4.0,
+                rotation_degrees: 0.0,
+                opacity: 1.0,
+            },
+        ];
+        let flat = flatten_annotations_rgba(&base, 64, 64, &annotations, "numeric");
+        // Pixel on rectangle top edge (20, 10) should be red
+        let r_idx = (10 * 64 + 20) * 4;
+        assert!(flat[r_idx] > 200 && flat[r_idx + 1] < 20);
+        // Pixel on arrow shaft (30, 50) should be green
+        let g_idx = (50 * 64 + 30) * 4;
+        assert!(flat[g_idx + 1] > 200 && flat[g_idx] < 20);
+    }
+}

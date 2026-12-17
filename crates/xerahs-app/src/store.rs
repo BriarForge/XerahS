@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use xerahs_core::{
     editor::{
         EditorSession, ImageEffectKind, RectAnnotation, apply_effect_region_rgba,
-        apply_effect_rgba, crop_rgba, flip_horizontal_rgba, flip_vertical_rgba, rotate_90_cw_rgba,
+        apply_effect_rgba, crop_rgba, flatten_annotations_rgba, flip_horizontal_rgba,
+        flip_vertical_rgba, rotate_90_cw_rgba,
     },
     filename::{self, ExpandInput, ExpansionContext, ParseMode, PreviewOutput},
     pipeline::{self, PipelineOptions, PipelineOutput, RunPipelineInput},
@@ -646,12 +647,23 @@ pub enum HistoryFilter {
     Uploaded,
 }
 
+/// Deferred post-capture actions waiting for the user to finish annotating in the Image Editor.
+#[derive(Debug, Clone)]
+pub struct PendingEditorPipeline {
+    pub filename: String,
+    pub want_save: bool,
+    pub want_copy: bool,
+    pub want_upload: bool,
+    pub want_copy_url: bool,
+}
+
 #[derive(Clone)]
 pub struct AppStoreState {
     pub settings: ApplicationSettings,
     pub settings_tab: SettingsTab,
     pub capture_lifecycle: CaptureLifecycle,
     pub editor: EditorSession,
+    pub pending_editor_pipeline: Option<PendingEditorPipeline>,
     pub active_tool: AnnotationTool,
     pub canvas_rgba: Vec<u8>,
     pub canvas_image_src: ImageSrc,
@@ -696,6 +708,7 @@ impl Default for AppStoreState {
             settings_tab: SettingsTab::General,
             capture_lifecycle: CaptureLifecycle::Idle,
             editor: EditorSession::new(w, h),
+            pending_editor_pipeline: None,
             active_tool: AnnotationTool::Rectangle,
             canvas_rgba: rgba,
             canvas_image_src,
@@ -1307,29 +1320,45 @@ fn finalize_captured_frame(
         });
 
         let saved_path_str = format!("{}/{}", s.settings.save_folder, fname);
-        if std::env::var_os("XERAHS_HEADLESS").is_none() {
-            if want_save {
-                let full_path = expand_tilde(&s.settings.save_folder).join(&fname);
-                save_to_disk = Some((full_path, w, h, rgba.clone()));
-            }
-            if want_copy {
-                copy_to_clipboard = Some((w, h, rgba.clone()));
-            }
-        }
-        if want_upload {
-            match s.routing.resolve(&fname, &s.destinations) {
-                Ok(res) => {
-                    upload_job = Some((
-                        res.destination.clone(),
-                        fname.clone(),
-                        w,
-                        h,
-                        rgba.clone(),
-                        want_copy_url,
-                    ));
+        if open_editor {
+            // Defer save/copy/upload until the user finishes annotating in the Image Editor,
+            // so the exported & uploaded image contains all drawn annotations.
+            s.pending_editor_pipeline = Some(PendingEditorPipeline {
+                filename: fname.clone(),
+                want_save,
+                want_copy,
+                want_upload,
+                want_copy_url,
+            });
+            s.status_override = Some(
+                "Annotate your capture, then click Done & Upload in the toolbar".to_owned(),
+            );
+        } else {
+            s.pending_editor_pipeline = None;
+            if std::env::var_os("XERAHS_HEADLESS").is_none() {
+                if want_save {
+                    let full_path = expand_tilde(&s.settings.save_folder).join(&fname);
+                    save_to_disk = Some((full_path, w, h, rgba.clone()));
                 }
-                Err(err) => {
-                    s.status_override = Some(format!("Upload routing blocked: {err}"));
+                if want_copy {
+                    copy_to_clipboard = Some((w, h, rgba.clone()));
+                }
+            }
+            if want_upload {
+                match s.routing.resolve(&fname, &s.destinations) {
+                    Ok(res) => {
+                        upload_job = Some((
+                            res.destination.clone(),
+                            fname.clone(),
+                            w,
+                            h,
+                            rgba.clone(),
+                            want_copy_url,
+                        ));
+                    }
+                    Err(err) => {
+                        s.status_override = Some(format!("Upload routing blocked: {err}"));
+                    }
                 }
             }
         }
@@ -1626,14 +1655,133 @@ pub fn editor_send_backward() {
     });
 }
 
+fn flattened_canvas_rgba(s: &AppStoreState) -> Vec<u8> {
+    flatten_annotations_rgba(
+        &s.canvas_rgba,
+        s.canvas_width,
+        s.canvas_height,
+        &s.editor.annotations,
+        &s.editor_step_style,
+    )
+}
+
+pub fn has_pending_editor_pipeline() -> bool {
+    state().with(|s| s.pending_editor_pipeline.is_some())
+}
+
+pub fn pending_editor_finish_label() -> SharedString {
+    state().with(|s| match &s.pending_editor_pipeline {
+        Some(p) if p.want_save && p.want_upload => "Done · Save & Upload".into(),
+        Some(p) if p.want_upload => "Done · Upload".into(),
+        Some(p) if p.want_save && p.want_copy => "Done · Save & Copy".into(),
+        Some(p) if p.want_save => "Done · Save".into(),
+        Some(p) if p.want_copy => "Done · Copy".into(),
+        Some(_) => "Done".into(),
+        None => String::new().into(),
+    })
+}
+
+/// Flattens all drawn annotations onto the canvas and runs the deferred post-capture
+/// actions (`save`, `image-clipboard`, `upload`, `url-clipboard`), then returns Home.
+pub fn editor_finish_capture() {
+    let mut save_to_disk: Option<(PathBuf, u32, u32, Vec<u8>, String)> = None;
+    let mut copy_to_clipboard: Option<(u32, u32, Vec<u8>)> = None;
+    let mut upload_job: Option<(UploadDestination, String, u32, u32, Vec<u8>, bool)> = None;
+
+    state().update(|s| {
+        let Some(pending) = s.pending_editor_pipeline.take() else {
+            return;
+        };
+        let w = s.canvas_width;
+        let h = s.canvas_height;
+        let flat = flattened_canvas_rgba(s);
+        s.editor.mark_saved();
+
+        if std::env::var_os("XERAHS_HEADLESS").is_none() {
+            if pending.want_save {
+                let full_path = expand_tilde(&s.settings.save_folder).join(&pending.filename);
+                let xann_json =
+                    serde_json::to_string_pretty(&s.editor.annotations).unwrap_or_default();
+                save_to_disk = Some((full_path, w, h, flat.clone(), xann_json));
+            }
+            if pending.want_copy {
+                copy_to_clipboard = Some((w, h, flat.clone()));
+            }
+        }
+        if pending.want_upload {
+            match s.routing.resolve(&pending.filename, &s.destinations) {
+                Ok(res) => {
+                    upload_job = Some((
+                        res.destination.clone(),
+                        pending.filename.clone(),
+                        w,
+                        h,
+                        flat,
+                        pending.want_copy_url,
+                    ));
+                    s.status_override = Some(format!(
+                        "Uploading annotated capture via {}…",
+                        res.matched_rule
+                    ));
+                }
+                Err(err) => {
+                    s.status_override = Some(format!("Upload routing blocked: {err}"));
+                }
+            }
+        } else {
+            s.status_override = Some("Saved annotated capture".to_owned());
+        }
+    });
+
+    let mut encoded_png: Option<Vec<u8>> = None;
+    if let Some((path, w, h, rgba, xann_json)) = save_to_disk {
+        if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&path, &png);
+            let _ = std::fs::write(path.with_extension("xann"), xann_json);
+            if copy_to_clipboard.take().is_some() {
+                let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+            }
+            encoded_png = Some(png);
+        }
+    } else if let Some((w, h, rgba)) = copy_to_clipboard {
+        if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
+            let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+            encoded_png = Some(png);
+        }
+    }
+
+    if let Some((dest, fname, w, h, rgba, copy_url)) = upload_job {
+        let png_opt = encoded_png.or_else(|| xerahs_platform::encode_png_rgba(w, h, &rgba).ok());
+        if let Some(png) = png_opt {
+            if std::env::var_os("XERAHS_HEADLESS").is_some() {
+                let result = xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png);
+                apply_upload_result(&dest.name, copy_url, result);
+            } else {
+                let dest_name = dest.name.clone();
+                std::thread::spawn(move || {
+                    let res = xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png);
+                    if let Ok(mut q) = PENDING_UPLOAD_RESULTS.lock() {
+                        q.push((dest_name, copy_url, res));
+                    }
+                });
+            }
+        }
+    }
+
+    nav::go(Route::Capture);
+}
+
 pub fn editor_copy_image() {
     let (w, h, rgba) = state().with_untracked(|s| {
-        (s.canvas_width, s.canvas_height, s.canvas_rgba.clone())
+        (s.canvas_width, s.canvas_height, flattened_canvas_rgba(s))
     });
     if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
         let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
         state().update(|s| {
-            s.status_override = Some(format!("Copied {w}x{h} image to clipboard"));
+            s.status_override = Some(format!("Copied annotated {w}x{h} image to clipboard"));
         });
     }
 }
@@ -1686,20 +1834,43 @@ pub fn run_ocr_on_canvas() {
 }
 
 pub fn editor_upload_image() {
-    let fname = format!("xerahs-{}.png", Local::now().format("%Y%m%dT%H%M%S"));
-    let (w, h, rgba, resolved, copy_url) = state().with_untracked(|s| {
-        let resolved = s
+    let mut fname = format!("xerahs-{}.png", Local::now().format("%Y%m%dT%H%M%S"));
+    let mut save_to_disk: Option<(PathBuf, u32, u32, Vec<u8>)> = None;
+    let mut resolved = Err("No uploader".to_owned());
+    let mut w = 0;
+    let mut h = 0;
+    let mut rgba = Vec::new();
+    let mut copy_url = true;
+
+    state().update(|s| {
+        if let Some(pending) = s.pending_editor_pipeline.take() {
+            fname = pending.filename;
+            copy_url = pending.want_copy_url;
+            if pending.want_save && std::env::var_os("XERAHS_HEADLESS").is_none() {
+                let full_path = expand_tilde(&s.settings.save_folder).join(&fname);
+                save_to_disk = Some((full_path, s.canvas_width, s.canvas_height, flattened_canvas_rgba(s)));
+            }
+        } else {
+            copy_url = s.settings.copy_url_after_upload;
+        }
+        w = s.canvas_width;
+        h = s.canvas_height;
+        rgba = flattened_canvas_rgba(s);
+        resolved = s
             .routing
             .resolve(&fname, &s.destinations)
             .map(|r| (r.destination.clone(), r.matched_rule));
-        (
-            s.canvas_width,
-            s.canvas_height,
-            s.canvas_rgba.clone(),
-            resolved,
-            s.settings.copy_url_after_upload,
-        )
     });
+
+    if let Some((path, sw, sh, srgba)) = save_to_disk {
+        if let Ok(png) = xerahs_platform::encode_png_rgba(sw, sh, &srgba) {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&path, &png);
+        }
+    }
+
     let (dest, matched_rule) = match resolved {
         Ok(pair) => pair,
         Err(err) => {
@@ -1712,33 +1883,19 @@ pub fn editor_upload_image() {
     let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) else {
         return;
     };
-    match xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png) {
-        Ok(url) => {
-            if copy_url {
-                let _ = xerahs_platform::default_clipboard_backend().set_text(&url);
+    if std::env::var_os("XERAHS_HEADLESS").is_some() {
+        let result = xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png);
+        apply_upload_result(&matched_rule, copy_url, result);
+    } else {
+        state().update(|s| {
+            s.status_override = Some(format!("Uploading annotated image via {matched_rule}…"));
+        });
+        std::thread::spawn(move || {
+            let res = xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png);
+            if let Ok(mut q) = PENDING_UPLOAD_RESULTS.lock() {
+                q.push((matched_rule, copy_url, res));
             }
-            let _ = xerahs_platform::default_shell_backend().notify("XerahS Uploaded", &url);
-            let mut hist_snap = None;
-            state().update(|s| {
-                if let Some(first) = s.history.entries.first_mut() {
-                    first.url = Some(url.clone());
-                }
-                hist_snap = Some(s.history.clone());
-                s.status_override = Some(if copy_url {
-                    format!("Uploaded ({matched_rule}) → {url} (URL copied)")
-                } else {
-                    format!("Uploaded ({matched_rule}) → {url}")
-                });
-            });
-            if let Some(h) = hist_snap {
-                persist_history(&h);
-            }
-        }
-        Err(err) => {
-            state().update(|s| {
-                s.status_override = Some(format!("Upload to {} failed: {err}", dest.name));
-            });
-        }
+        });
     }
 }
 
@@ -2011,7 +2168,7 @@ pub fn editor_mark_saved() {
                 img_path,
                 s.canvas_width,
                 s.canvas_height,
-                s.canvas_rgba.clone(),
+                flattened_canvas_rgba(s),
                 ext,
                 xann_json,
             ));
