@@ -64,13 +64,25 @@ pub fn validate_hotkey(raw: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+fn user_home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
 fn config_dir() -> Option<PathBuf> {
     if std::env::var_os("XERAHS_HEADLESS").is_some() {
         return None;
     }
+    #[cfg(target_os = "windows")]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .or_else(|| std::env::var_os("APPDATA"))
+        .map(PathBuf::from)
+        .or_else(|| user_home_dir().map(|h| h.join(".config")))?;
+    #[cfg(not(target_os = "windows"))]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        .or_else(|| user_home_dir().map(|h| h.join(".config")))?;
     Some(base.join("xerahs"))
 }
 
@@ -220,8 +232,8 @@ fn persist_workflows(workflows: &[Workflow]) {
 
 fn expand_tilde(path: &str) -> PathBuf {
     if let Some(rest) = path.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(rest);
+        if let Some(home) = user_home_dir() {
+            return home.join(rest);
         }
     }
     PathBuf::from(path)
