@@ -48,6 +48,15 @@ fn main() {
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_windows_icon();
+    } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && Command::new("pkg-config")
+            .args(["--exists", "gtk4-layer-shell-0"])
+            .status()
+            .is_ok_and(|s| s.success())
+    {
+        // gtk4-layer-shell MUST precede libwayland-client in DT_NEEDED so its
+        // Wayland client interposition activates (`gtk_layer_is_supported() == true`).
+        println!("cargo:rustc-link-lib=dylib=gtk4-layer-shell");
     }
 }
 
