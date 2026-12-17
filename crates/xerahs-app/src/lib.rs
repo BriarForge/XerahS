@@ -49,6 +49,13 @@ pub fn App() -> impl IntoElement {
             ]),
     );
 
+    // Drain completed background upload results on the root UI scope.
+    if std::env::var_os("XERAHS_HEADLESS").is_none() {
+        set_interval(std::time::Duration::from_millis(100), || {
+            store::drain_pending_uploads();
+        });
+    }
+
     // In-window keyboard shortcuts (`desktop-native-ui` command map).
     on_key("mod+1", |_| nav::go(nav::Route::Capture));
     on_key("mod+2", |_| nav::go(nav::Route::Editor));

@@ -29,7 +29,7 @@ impl Default for ApplicationSettings {
             theme: "System".to_owned(),
             filename_pattern: "%y%mo%dT%h%mi_%ra{10}".to_owned(),
             active_window_pattern: "%y%mo%dT%h%mi_%pn_%ra{10}".to_owned(),
-            save_folder: "Pictures/XerahS".to_owned(),
+            save_folder: "~/Pictures/XerahS".to_owned(),
             auto_increment_counter: 0,
             quick_confirm_region: true,
             window_snapping: true,

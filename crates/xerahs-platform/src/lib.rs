@@ -133,6 +133,17 @@ pub fn encode_image_rgba(
     Ok(out.into_inner())
 }
 
+fn new_background_command(program: &str) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// Uploads file bytes to `img.fish` (`POST https://img.fish/up`) and returns the public link URL.
 pub fn upload_imgfish(
     cfg: &xerahs_core::uploads::ImgFishConfig,
@@ -150,7 +161,7 @@ pub fn upload_imgfish(
     let tmp = std::env::temp_dir().join(format!("xerahs-if-{}-{ts}.bin", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| PlatformError::Io(e.to_string()))?;
 
-    let mut cmd = std::process::Command::new("curl");
+    let mut cmd = new_background_command("curl");
     cmd.args([
         "-sS",
         "--fail-with-body",
@@ -224,7 +235,7 @@ pub fn upload_amazon_s3(
     let tmp = std::env::temp_dir().join(format!("xerahs-s3-{}-{ts}.bin", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| PlatformError::Io(e.to_string()))?;
 
-    let mut cmd = std::process::Command::new("curl");
+    let mut cmd = new_background_command("curl");
     cmd.args(["-sS", "--fail-with-body", "-X", "PUT"]);
     for (k, v) in &signed.headers {
         cmd.args(["-H", &format!("{k}: {v}")]);
@@ -296,7 +307,7 @@ pub fn upload_sxcu(
     let tmp = std::env::temp_dir().join(format!("xerahs-up-{}-{ts}.bin", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| PlatformError::Io(e.to_string()))?;
 
-    let mut cmd = std::process::Command::new("curl");
+    let mut cmd = new_background_command("curl");
     cmd.args(["-sS", "--fail-with-body", "-X", cfg.request_method.as_str()]);
     for (k, v) in &cfg.headers {
         cmd.args(["-H", &format!("{k}: {v}")]);
@@ -374,7 +385,7 @@ pub fn start_screen_recording(output_path: &std::path::Path) -> Result<(), Platf
         .map_err(|e| PlatformError::Unavailable(e.to_string()))?;
 
     #[cfg(target_os = "windows")]
-    let child = std::process::Command::new("ffmpeg")
+    let child = new_background_command("ffmpeg")
         .args(["-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop"])
         .arg(output_path)
         .spawn()
@@ -418,7 +429,7 @@ pub fn run_ocr_png(png_bytes: &[u8]) -> Result<String, PlatformError> {
     if std::env::var_os("XERAHS_HEADLESS").is_some() {
         return Ok("XerahS OCR headless text".to_owned());
     }
-    let mut child = std::process::Command::new("tesseract")
+    let mut child = new_background_command("tesseract")
         .args(["stdin", "stdout", "--psm", "3"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

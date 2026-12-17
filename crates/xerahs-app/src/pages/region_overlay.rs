@@ -5,7 +5,6 @@
 //! above panels and docks (matching ShareX-Lite's `region.rs`), and works natively
 //! on macOS AppKit and Windows Win32 as well.
 
-use nsh_base::theme;
 use nsh_core::{
     Bounds, Point, Size,
     canvas::{CanvasTextAlign, CanvasTextBaseline},
@@ -90,8 +89,8 @@ fn overlay_content() -> impl IntoElement {
                 let mut p = Painter::new().draw_image_src(&ov.backdrop, dest);
 
                 let scrim = Hsla::black().opacity(0.45);
-                let accent = theme().primary.light;
-                let white = Hsla::white().opacity(0.92);
+                let accent = hsla(0.603, 0.91, 0.60, 1.0);
+                let white = Hsla::white().opacity(0.95);
                 let badge_bg = Hsla::black().opacity(0.85);
 
                 if let Some((x0, y0, x1, y1)) = ov.selection_logical() {
@@ -105,12 +104,22 @@ fn overlay_content() -> impl IntoElement {
                         .fill_rect(0.0, y0, x0.max(0.0), sh)
                         .fill_rect(x1, y0, (vw - x1).max(0.0), sh);
 
-                    // Crisp selection border
+                    // High-contrast selection border (outer dark/white contrast + bright accent)
+                    let outer_bounds = Bounds::new(
+                        Point::new(px((x0 - 1.0).max(0.0)), px((y0 - 1.0).max(0.0))),
+                        Size::new(px(sw + 2.0), px(sh + 2.0)),
+                    );
                     let sel_bounds = Bounds::new(
                         Point::new(px(x0), px(y0)),
                         Size::new(px(sw), px(sh)),
                     );
-                    p = p.stroke_color(accent).line_width(2.0).stroke_rect(sel_bounds);
+                    p = p
+                        .stroke_color(white)
+                        .line_width(1.0)
+                        .stroke_rect(outer_bounds)
+                        .stroke_color(accent)
+                        .line_width(2.0)
+                        .stroke_rect(sel_bounds);
 
                     // Live pixel dimensions pill
                     let (pw, ph) = ov.selection_pixel_size();

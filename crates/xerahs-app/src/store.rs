@@ -231,12 +231,18 @@ fn persist_workflows(workflows: &[Workflow]) {
 }
 
 fn expand_tilde(path: &str) -> PathBuf {
-    if let Some(rest) = path.strip_prefix("~/") {
+    if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
         if let Some(home) = user_home_dir() {
             return home.join(rest);
         }
     }
-    PathBuf::from(path)
+    let p = PathBuf::from(path);
+    if !p.is_absolute() {
+        if let Some(home) = user_home_dir() {
+            return home.join(p);
+        }
+    }
+    p
 }
 
 #[derive(Clone)]
@@ -983,7 +989,19 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
     // On live desktop sessions, Region capture opens the native NSH AboveDock fullscreen overlay
     // (frozen screen backdrop + dimmed mask + crosshair + live WxH + drag/nudge/Esc/Enter).
     if kind == CaptureKind::Region && std::env::var_os("XERAHS_HEADLESS").is_none() {
-        let frame = backend.capture_screen().ok();
+        // Capture the primary monitor's exact bounds so the frozen backdrop matches
+        // the fullscreen overlay window 1:1 on multi-monitor desktops without squashing.
+        let primary = backend
+            .list_monitors()
+            .ok()
+            .and_then(|mons| mons.iter().find(|m| m.primary).cloned().or_else(|| mons.into_iter().next()));
+        let frame = match primary {
+            Some(m) => backend
+                .capture_region(m.x, m.y, m.width, m.height)
+                .or_else(|_| backend.capture_screen())
+                .ok(),
+            None => backend.capture_screen().ok(),
+        };
         let (w, h, rgba) = match frame {
             Some(f) => (f.width, f.height, f.rgba),
             None => make_sample_canvas(1280, 720),
@@ -998,8 +1016,8 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
                 backdrop,
                 image_width: w,
                 image_height: h,
-                viewport: (1920.0, 1080.0),
-                pointer: (960.0, 540.0),
+                viewport: (w as f32, h as f32),
+                pointer: (w as f32 * 0.5, h as f32 * 0.5),
                 drag_start: None,
                 drag_end: None,
             });
@@ -1184,6 +1202,7 @@ fn finalize_captured_frame(
         persist_history(&h);
     }
 
+    let mut encoded_png: Option<Vec<u8>> = None;
     if let Some((path, w, h, rgba)) = save_to_disk {
         if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
             if let Some(parent) = path.parent() {
@@ -1195,49 +1214,85 @@ fn finalize_captured_frame(
             if copy_to_clipboard.take().is_some() {
                 let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
             }
+            encoded_png = Some(png);
         }
     } else if let Some((w, h, rgba)) = copy_to_clipboard {
         if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
             let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+            encoded_png = Some(png);
         }
     }
 
     if let Some((dest, fname, w, h, rgba, copy_url)) = upload_job {
-        if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
-            match xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png) {
-                Ok(url) => {
-                    if copy_url {
-                        let _ = xerahs_platform::default_clipboard_backend().set_text(&url);
+        let png_opt = encoded_png.or_else(|| xerahs_platform::encode_png_rgba(w, h, &rgba).ok());
+        if let Some(png) = png_opt {
+            if std::env::var_os("XERAHS_HEADLESS").is_some() {
+                let result = xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png);
+                apply_upload_result(&dest.name, copy_url, result);
+            } else {
+                let dest_name = dest.name.clone();
+                std::thread::spawn(move || {
+                    let res = xerahs_platform::upload_to_destination(&dest, &fname, "image/png", &png);
+                    if let Ok(mut q) = PENDING_UPLOAD_RESULTS.lock() {
+                        q.push((dest_name, copy_url, res));
                     }
-                    let _ = xerahs_platform::default_shell_backend()
-                        .notify("XerahS Uploaded", &url);
-                    let mut h_snap = None;
-                    state().update(|s| {
-                        if let Some(first) = s.history.entries.first_mut() {
-                            first.url = Some(url.clone());
-                        }
-                        h_snap = Some(s.history.clone());
-                        s.status_override = Some(if copy_url {
-                            format!("Uploaded to {} → {url} (URL copied)", dest.name)
-                        } else {
-                            format!("Uploaded to {} → {url}", dest.name)
-                        });
-                    });
-                    if let Some(h) = h_snap {
-                        persist_history(&h);
-                    }
-                }
-                Err(err) => {
-                    state().update(|s| {
-                        s.status_override = Some(format!("Upload to {} failed: {err}", dest.name));
-                    });
-                }
+                });
             }
         }
     }
 
     if open_editor {
         nav::go(Route::Editor);
+    }
+}
+
+fn apply_upload_result(
+    dest_name: &str,
+    copy_url: bool,
+    result: Result<String, xerahs_platform::PlatformError>,
+) {
+    match result {
+        Ok(url) => {
+            if copy_url {
+                let _ = xerahs_platform::default_clipboard_backend().set_text(&url);
+            }
+            let _ = xerahs_platform::default_shell_backend().notify("XerahS Uploaded", &url);
+            let mut h_snap = None;
+            state().update(|s| {
+                if let Some(first) = s.history.entries.first_mut() {
+                    first.url = Some(url.clone());
+                }
+                h_snap = Some(s.history.clone());
+                s.status_override = Some(if copy_url {
+                    format!("Uploaded to {dest_name} → {url} (URL copied)")
+                } else {
+                    format!("Uploaded to {dest_name} → {url}")
+                });
+            });
+            if let Some(h) = h_snap {
+                persist_history(&h);
+            }
+        }
+        Err(err) => {
+            state().update(|s| {
+                s.status_override = Some(format!("Upload to {dest_name} failed: {err}"));
+            });
+        }
+    }
+}
+
+static PENDING_UPLOAD_RESULTS: std::sync::Mutex<
+    Vec<(String, bool, Result<String, xerahs_platform::PlatformError>)>,
+> = std::sync::Mutex::new(Vec::new());
+
+/// Drains completed background upload results onto the UI thread (called from `App` root).
+pub fn drain_pending_uploads() {
+    let items: Vec<_> = match PENDING_UPLOAD_RESULTS.try_lock() {
+        Ok(mut q) if !q.is_empty() => q.drain(..).collect(),
+        _ => return,
+    };
+    for (dest_name, copy_url, res) in items {
+        apply_upload_result(&dest_name, copy_url, res);
     }
 }
 
