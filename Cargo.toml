@@ -19,9 +19,9 @@ nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7
 nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
 nsh-engine = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
 nsh-testing = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
-nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false, features = ["svg", "webp", "layer-shell", "net"] }
-nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
-nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false }
+nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false, features = ["svg", "webp", "layer-shell", "net", "shader"] }
+nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false, features = ["shader"] }
+nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "5c8770d4717ff59a7bffcf3d12b271ef7d53a457", default-features = false, features = ["shader"] }
 
 # Internal workspace crates
 xerahs-core = { path = "crates/xerahs-core" }
