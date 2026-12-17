@@ -29,6 +29,9 @@ pub struct AppStoreState {
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub canvas_revision: u64,
+    pub editor_zoom: f32,
+    pub editor_viewport: (f32, f32),
+    pub drag_preview: Option<([f64; 2], [f64; 2])>,
     pub history: HistoryStore,
     pub undo_banner: UndoBannerState,
     pub workflows: Vec<Workflow>,
@@ -63,6 +66,9 @@ impl Default for AppStoreState {
             canvas_width: w,
             canvas_height: h,
             canvas_revision: 1,
+            editor_zoom: 1.0,
+            editor_viewport: (920.0, 600.0),
+            drag_preview: None,
             history,
             undo_banner: UndoBannerState::Hidden,
             workflows: Workflow::default_presets(),
@@ -333,11 +339,112 @@ pub fn set_active_tool(tool: AnnotationTool) {
 pub fn editor_add_sample_rect() {
     state().update(|s| {
         let idx = s.editor.annotations.len() as f64;
-        let x0 = 24.0 + (idx * 22.0) % 140.0;
-        let y0 = 24.0 + (idx * 18.0) % 90.0;
-        s.editor.create_rectangle([x0, y0], [x0 + 110.0, y0 + 64.0]);
+        let w = s.canvas_width.max(1) as f64;
+        let h = s.canvas_height.max(1) as f64;
+        let x0 = (w * 0.12) + ((idx * w * 0.06) % (w * 0.45));
+        let y0 = (h * 0.12) + ((idx * h * 0.06) % (h * 0.45));
+        s.editor.create_rectangle([x0, y0], [x0 + w * 0.25, y0 + h * 0.22]);
         s.canvas_revision += 1;
         s.status_override = Some(format!("Added rectangle #{} in editor", s.editor.annotations.len()));
+    });
+}
+
+pub fn set_editor_viewport(width: f32, height: f32) {
+    if width < 10.0 || height < 10.0 {
+        return;
+    }
+    state().update(|s| {
+        if (s.editor_viewport.0 - width).abs() > 1.0 || (s.editor_viewport.1 - height).abs() > 1.0 {
+            s.editor_viewport = (width, height);
+        }
+    });
+}
+
+pub fn editor_zoom() -> f32 {
+    state().with(|s| s.editor_zoom)
+}
+
+pub fn editor_zoom_by(factor: f32) {
+    state().update(|s| {
+        s.editor_zoom = (s.editor_zoom * factor).clamp(0.25, 4.0);
+    });
+}
+
+pub fn editor_zoom_reset() {
+    state().update(|s| s.editor_zoom = 1.0);
+}
+
+/// Computes `(ox, oy, draw_w, draw_h, scale)` for aspect-fit + zoom inside the live viewport.
+pub fn compute_canvas_layout(vw: f32, vh: f32, iw: u32, ih: u32, zoom: f32) -> (f32, f32, f32, f32, f32) {
+    let pad = 16.0_f32;
+    let avail_w = (vw - pad * 2.0).max(64.0);
+    let avail_h = (vh - pad * 2.0).max(64.0);
+    let iw_f = iw.max(1) as f32;
+    let ih_f = ih.max(1) as f32;
+    let fit = (avail_w / iw_f).min(avail_h / ih_f).max(0.02);
+    let scale = fit * zoom;
+    let draw_w = iw_f * scale;
+    let draw_h = ih_f * scale;
+    let ox = ((vw - draw_w) * 0.5).max(pad);
+    let oy = ((vh - draw_h) * 0.5).max(pad);
+    (ox, oy, draw_w, draw_h, scale)
+}
+
+pub fn editor_pointer_down(local_x: f32, local_y: f32) {
+    state().update(|s| {
+        let (ox, oy, _, _, scale) = compute_canvas_layout(
+            s.editor_viewport.0,
+            s.editor_viewport.1,
+            s.canvas_width,
+            s.canvas_height,
+            s.editor_zoom,
+        );
+        let ix = ((local_x - ox) / scale).clamp(0.0, s.canvas_width as f32) as f64;
+        let iy = ((local_y - oy) / scale).clamp(0.0, s.canvas_height as f32) as f64;
+        s.drag_preview = Some(([ix, iy], [ix, iy]));
+    });
+}
+
+pub fn editor_pointer_move(local_x: f32, local_y: f32) {
+    state().update(|s| {
+        let Some((start, _)) = s.drag_preview else {
+            return;
+        };
+        let (ox, oy, _, _, scale) = compute_canvas_layout(
+            s.editor_viewport.0,
+            s.editor_viewport.1,
+            s.canvas_width,
+            s.canvas_height,
+            s.editor_zoom,
+        );
+        let ix = ((local_x - ox) / scale).clamp(0.0, s.canvas_width as f32) as f64;
+        let iy = ((local_y - oy) / scale).clamp(0.0, s.canvas_height as f32) as f64;
+        s.drag_preview = Some((start, [ix, iy]));
+    });
+}
+
+pub fn editor_pointer_up(local_x: f32, local_y: f32) {
+    state().update(|s| {
+        let Some((start, _)) = s.drag_preview.take() else {
+            return;
+        };
+        let (ox, oy, _, _, scale) = compute_canvas_layout(
+            s.editor_viewport.0,
+            s.editor_viewport.1,
+            s.canvas_width,
+            s.canvas_height,
+            s.editor_zoom,
+        );
+        let ix = ((local_x - ox) / scale).clamp(0.0, s.canvas_width as f32) as f64;
+        let iy = ((local_y - oy) / scale).clamp(0.0, s.canvas_height as f32) as f64;
+        if s.editor.create_rectangle(start, [ix, iy]) {
+            s.canvas_revision += 1;
+            s.status_override = Some(format!(
+                "Added {} annotation #{} in editor",
+                s.active_tool.label(),
+                s.editor.annotations.len()
+            ));
+        }
     });
 }
 
@@ -374,15 +481,27 @@ pub fn editor_mark_saved() {
     });
 }
 
-/// Live RGBA snapshot + vector annotations for NSH `Canvas` (`Painter::draw_image_src`).
-pub fn canvas_render_data() -> (u32, u32, u64, Vec<u8>, Vec<RectAnnotation>) {
+/// Live RGBA snapshot + viewport + zoom + vector annotations + drag preview for NSH `Canvas`.
+pub fn canvas_render_data() -> (
+    u32,
+    u32,
+    u64,
+    (f32, f32),
+    f32,
+    Vec<u8>,
+    Vec<RectAnnotation>,
+    Option<([f64; 2], [f64; 2])>,
+) {
     state().with(|s| {
         (
             s.canvas_width,
             s.canvas_height,
             s.canvas_revision,
+            s.editor_viewport,
+            s.editor_zoom,
             s.canvas_rgba.clone(),
             s.editor.annotations.clone(),
+            s.drag_preview,
         )
     })
 }

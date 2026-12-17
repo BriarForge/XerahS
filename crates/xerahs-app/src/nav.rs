@@ -50,14 +50,29 @@ impl Route {
     }
 
     pub fn shortcut(self) -> &'static str {
-        match self {
-            Route::Capture => "⌘1",
-            Route::Editor => "⌘2",
-            Route::History => "⌘3",
-            Route::Workflows => "⌘4",
-            Route::Destinations => "⌘5",
-            Route::Tools => "⌘6",
-            Route::Settings => "⌘,",
+        #[cfg(target_os = "macos")]
+        {
+            match self {
+                Route::Capture => "⌘1",
+                Route::Editor => "⌘2",
+                Route::History => "⌘3",
+                Route::Workflows => "⌘4",
+                Route::Destinations => "⌘5",
+                Route::Tools => "⌘6",
+                Route::Settings => "⌘,",
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            match self {
+                Route::Capture => "Ctrl+1",
+                Route::Editor => "Ctrl+2",
+                Route::History => "Ctrl+3",
+                Route::Workflows => "Ctrl+4",
+                Route::Destinations => "Ctrl+5",
+                Route::Tools => "Ctrl+6",
+                Route::Settings => "Ctrl+,",
+            }
         }
     }
 

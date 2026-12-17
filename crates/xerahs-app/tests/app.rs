@@ -1,18 +1,27 @@
 //! Headless NSH UI tests verifying explicit state machines, desktop-native-ui controls,
 //! live Canvas editor, Optimistic Undo + empty state, and tabbed Settings via stable IDs.
 
+use nsh_core::{Points, Size};
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 
+fn desktop_config() -> EngineConfig {
+    let mut cfg = EngineConfig::new(Root::of::<xerahs_app::App>());
+    cfg.viewport = Size::new(Points(1280.0), Points(800.0));
+    cfg
+}
+
 #[test]
 fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<xerahs_app::App>())).unwrap();
+    let mut app = Headless::start(desktop_config()).unwrap();
     app.wait_for("XerahS").unwrap();
     app.wait_for("Capture Actions").unwrap();
 
-    // Image Editor: live Canvas, typed tool tabs, effects, undo/redo, save
+    // Image Editor: full-viewport interactive Canvas, typed tool tabs, zoom, effects, undo/redo, save
     app.press("id:nav-editor").unwrap();
-    app.wait_for("Live Canvas").unwrap();
+    app.wait_for("Effects:").unwrap();
+    app.press("id:zoom-in").unwrap();
+    app.press("id:zoom-fit").unwrap();
     app.press("id:tool-arrow").unwrap();
     app.press("id:cmd-editor-add-rect").unwrap();
     app.wait_for("Added rectangle #1 in editor").unwrap();
@@ -55,7 +64,7 @@ fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
 
 #[test]
 fn quick_capture_drives_lifecycle_and_updates_editor_canvas() {
-    let mut app = Headless::start(EngineConfig::new(Root::of::<xerahs_app::App>())).unwrap();
+    let mut app = Headless::start(desktop_config()).unwrap();
     app.wait_for("XerahS").unwrap();
     app.press("id:cmd-capture-region").unwrap();
     app.press("id:nav-editor").unwrap();
