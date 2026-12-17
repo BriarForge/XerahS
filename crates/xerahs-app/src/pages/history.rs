@@ -110,9 +110,14 @@ pub fn history_page() -> impl IntoElement {
                                                 .text_color(move || theme().muted_foreground),
                                             ),
                                     )
-                                    .child(ui::danger_btn(del_id, "Delete", move || {
-                                        store::remove_history_entry(&id);
-                                    }))
+                                    .child(ui::danger_btn(
+                                        del_id,
+                                        "Delete",
+                                        format!("Delete {}", entry.filename),
+                                        move || {
+                                            store::remove_history_entry(&id);
+                                        },
+                                    ))
                             },
                         )),
                     ),

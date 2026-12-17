@@ -20,9 +20,10 @@ pub fn settings_page() -> impl IntoElement {
                     .flex_row()
                     .gap_2()
                     .children(SettingsTab::ALL.iter().copied().map(|tab| {
-                        ui::tab_btn(
+                        ui::tab_btn_a11y(
                             tab.id(),
                             tab.label(),
+                            format!("Settings: {}", tab.label()),
                             move || store::settings_tab() == tab,
                             move || store::set_settings_tab(tab),
                         )

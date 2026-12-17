@@ -47,10 +47,16 @@ pub fn destinations_page() -> impl IntoElement {
                                                 .text_color(move || theme().muted_foreground),
                                         ),
                                 )
-                                .child(ui::secondary_btn_id(
-                                    "set-default-destination",
-                                    if item.is_default { "Default" } else { "Set Default" },
-                                    None,
+                                .child(ui::secondary_btn_reactive(
+                                    format!("set-default-{}", item.id),
+                                    format!("Set {} as default", item.name),
+                                    move || {
+                                        if d.get().is_default {
+                                            "Default".into()
+                                        } else {
+                                            "Set Default".into()
+                                        }
+                                    },
                                     move || store::set_default_destination(&id),
                                 ))
                         },

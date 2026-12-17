@@ -101,16 +101,47 @@ pub fn secondary_btn_id(
         .child(row)
 }
 
-/// Compact segmented/tab button with explicit active state.
-pub fn tab_btn(
+/// Secondary bordered button with reactive label (updates when signals change).
+pub fn secondary_btn_reactive(
+    id: impl Into<String>,
+    a11y_label: impl Into<SharedString>,
+    label: impl Fn() -> SharedString + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let id = id.into();
+    button()
+        .test_id(&id)
+        .accessibility_label(a11y_label.into())
+        .h(px(28.0))
+        .px_3()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .bg(move || theme().secondary)
+        .border_1()
+        .border_color(move || theme().border)
+        .hover(|s| s.bg(move || theme().accent))
+        .active(|s| s.opacity(0.85))
+        .on_press(on_press)
+        .child(
+            text(label)
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().secondary_foreground),
+        )
+}
+
+/// Compact segmented/tab button with explicit active state and custom accessibility label.
+pub fn tab_btn_a11y(
     id: &'static str,
     label: &'static str,
+    a11y_label: impl Into<SharedString>,
     active: impl Fn() -> bool + Copy + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     button()
         .test_id(id)
-        .accessibility_label(label)
+        .accessibility_label(a11y_label.into())
         .h(px(26.0))
         .px_3()
         .items_center()
@@ -155,17 +186,28 @@ pub fn tab_btn(
         )
 }
 
-/// Destructive button with explicit object-and-verb label (`desktop-native-ui` §6).
+/// Compact segmented/tab button with explicit active state.
+pub fn tab_btn(
+    id: &'static str,
+    label: &'static str,
+    active: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    tab_btn_a11y(id, label, label, active, on_press)
+}
+
+/// Destructive button with explicit object-and-verb accessibility label (`desktop-native-ui` §6).
 pub fn danger_btn(
     id: impl Into<String>,
     label: impl Into<SharedString>,
+    a11y_label: impl Into<SharedString>,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let id = id.into();
     let label = label.into();
     button()
         .test_id(&id)
-        .accessibility_label(label.clone())
+        .accessibility_label(a11y_label.into())
         .h(px(26.0))
         .px_2()
         .items_center()
@@ -269,10 +311,12 @@ pub fn toggle_row(
                 .test_id(id)
                 .checked(checked)
                 .accessibility_label(title)
-                .w(px(36.0))
-                .h(px(20.0))
-                .rounded(px(10.0))
-                .p(px(2.0))
+                .w(px(38.0))
+                .h(px(22.0))
+                .rounded(px(11.0))
+                .p(px(3.0))
+                .flex_row()
+                .items_center()
                 .bg(move || {
                     if checked() {
                         theme().primary
@@ -280,7 +324,19 @@ pub fn toggle_row(
                         theme().input
                     }
                 })
-                .on_change(move |&val: &bool| on_change(val)),
+                .on_change(move |&val: &bool| on_change(val))
+                // Visible switch thumb (shifts right when checked, left when unchecked)
+                .child(
+                    view()
+                        .w(move || if checked() { px(16.0) } else { px(0.0) })
+                        .h(px(1.0)),
+                )
+                .child(
+                    view()
+                        .size(px(16.0))
+                        .rounded(px(8.0))
+                        .bg(move || theme().background),
+                ),
         )
 }
 

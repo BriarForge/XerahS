@@ -99,7 +99,7 @@ pub fn editor_page() -> impl IntoElement {
                         }))
                         .child(ui::secondary_btn_id(
                             "fx-pixelate",
-                            "Pixelate",
+                            "Pixelate FX",
                             None,
                             || store::editor_apply_effect(ImageEffectKind::Pixelate(8), "Pixelate"),
                         ))

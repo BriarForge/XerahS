@@ -48,10 +48,16 @@ pub fn workflows_page() -> impl IntoElement {
                                                 .text_color(move || theme().muted_foreground),
                                         ),
                                 )
-                                .child(ui::secondary_btn_id(
-                                    "toggle-workflow",
-                                    if item.enabled { "Enabled" } else { "Disabled" },
-                                    None,
+                                .child(ui::secondary_btn_reactive(
+                                    format!("toggle-wf-{}", item.id),
+                                    format!("Toggle {}", item.name),
+                                    move || {
+                                        if wf.get().enabled {
+                                            "Enabled".into()
+                                        } else {
+                                            "Disabled".into()
+                                        }
+                                    },
                                     move || store::toggle_workflow(&id),
                                 ))
                         },
