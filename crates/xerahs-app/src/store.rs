@@ -181,6 +181,7 @@ fn seed_history() -> HistoryStore {
         filename: "20261217T0800_welcome.png".to_owned(),
         file_path: Some("~/Pictures/XerahS/20261217T0800_welcome.png".to_owned()),
         url: None,
+        destination: None,
         width: 1920,
         height: 1080,
         kind: "Region".to_owned(),
@@ -1006,6 +1007,7 @@ pub fn toggle_screen_recording() {
                 filename: fname,
                 file_path: Some(path_str.clone()),
                 url: None,
+                destination: None,
                 width: 1920,
                 height: 1080,
                 kind: "Recording (MP4)".to_owned(),
@@ -1385,6 +1387,7 @@ fn finalize_captured_frame(
             filename: fname.clone(),
             file_path: Some(saved_path_str),
             url: None,
+            destination: None,
             width: w,
             height: h,
             kind: kind.label().to_owned(),
@@ -1468,6 +1471,7 @@ fn apply_upload_result(
             state().update(|s| {
                 if let Some(first) = s.history.entries.first_mut() {
                     first.url = Some(url.clone());
+                    first.destination = Some(dest_name.to_owned());
                 }
                 h_snap = Some(s.history.clone());
                 s.status_override = Some(if copy_url {
@@ -2276,6 +2280,133 @@ pub fn selected_history_id() -> Option<String> {
 
 pub fn select_history_entry(id: String) {
     state().update(|s| s.selected_history_id = Some(id));
+}
+
+/// Selects a history entry and ensures the split Preview pane is visible when clicking from Grid.
+pub fn select_history_entry_and_preview(id: String) {
+    state().update(|s| {
+        s.selected_history_id = Some(id);
+        if s.history_view_mode == HistoryViewMode::Grid {
+            s.history_view_mode = HistoryViewMode::GridPreview;
+        }
+    });
+}
+
+/// Resolves a crisp destination label (`"Amazon S3"`, `"img.fish"`, configured destination name, or `"Local"`).
+pub fn history_entry_destination_label(entry: &HistoryEntry) -> String {
+    if let Some(ref dest) = entry.destination
+        && !dest.trim().is_empty()
+    {
+        return dest.clone();
+    }
+    if let Some(ref url) = entry.url
+        && !url.trim().is_empty()
+    {
+        let lower = url.to_ascii_lowercase();
+        let matched = state().with(|s| {
+            s.destinations.iter().find_map(|d| {
+                if let Some(ref s3) = d.amazon_s3 {
+                    let cname = s3.custom_domain.trim().to_ascii_lowercase();
+                    let cname_host = cname
+                        .trim_start_matches("https://")
+                        .trim_start_matches("http://")
+                        .trim_end_matches('/');
+                    if !cname_host.is_empty() && lower.contains(cname_host) {
+                        return Some(d.name.clone());
+                    }
+                    if !s3.bucket.trim().is_empty()
+                        && lower.contains(&s3.bucket.trim().to_ascii_lowercase())
+                    {
+                        return Some(d.name.clone());
+                    }
+                }
+                let ep = d.endpoint.trim().to_ascii_lowercase();
+                let ep_host = ep
+                    .trim_start_matches("https://")
+                    .trim_start_matches("http://")
+                    .split('/')
+                    .next()
+                    .unwrap_or("");
+                if !ep_host.is_empty() && lower.contains(ep_host) {
+                    return Some(d.name.clone());
+                }
+                None
+            })
+        });
+        if let Some(name) = matched {
+            return name;
+        }
+    }
+    entry.destination_label()
+}
+
+/// Formats the on-disk file size for a saved history entry (e.g. `"412 KB"` or `"1.4 MB"`).
+pub fn history_file_size_label(file_path: Option<&str>) -> Option<String> {
+    let raw = file_path?;
+    let meta = std::fs::metadata(expand_tilde(raw)).ok()?;
+    let bytes = meta.len();
+    if bytes >= 1024 * 1024 {
+        Some(format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0)))
+    } else if bytes >= 1024 {
+        Some(format!("{} KB", (bytes + 512) / 1024))
+    } else {
+        Some(format!("{bytes} B"))
+    }
+}
+
+/// Copies the image of a saved history entry to the OS clipboard as PNG.
+pub fn history_copy_image(id: &str) {
+    let entry = state().with(|s| s.history.entries.iter().find(|e| e.id == id).cloned());
+    let Some(entry) = entry else {
+        return;
+    };
+    let Some(path) = entry.file_path.as_deref() else {
+        return;
+    };
+    let expanded = expand_tilde(path);
+    let png_bytes = if expanded
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        std::fs::read(&expanded).map_err(|e| e.to_string())
+    } else {
+        image::open(&expanded)
+            .map_err(|e| e.to_string())
+            .and_then(|img| {
+                let mut buf = std::io::Cursor::new(Vec::new());
+                img.write_to(&mut buf, image::ImageFormat::Png)
+                    .map_err(|e| e.to_string())?;
+                Ok(buf.into_inner())
+            })
+    };
+    match png_bytes {
+        Ok(bytes) => {
+            let _ = xerahs_platform::default_clipboard_backend().set_image_png(&bytes);
+            state().update(|s| {
+                s.status_override = Some(format!("Copied image {}", entry.filename));
+            });
+        }
+        Err(err) => {
+            state().update(|s| {
+                s.status_override = Some(format!("Could not copy image: {err}"));
+            });
+        }
+    }
+}
+
+/// Copies the local file path of a saved history entry to the OS clipboard.
+pub fn history_copy_path(id: &str) {
+    let entry = state().with(|s| s.history.entries.iter().find(|e| e.id == id).cloned());
+    let Some(entry) = entry else {
+        return;
+    };
+    if let Some(ref p) = entry.file_path {
+        let expanded = expand_tilde(p).display().to_string();
+        let _ = xerahs_platform::default_clipboard_backend().set_text(&expanded);
+        state().update(|s| {
+            s.status_override = Some(format!("Copied path {expanded}"));
+        });
+    }
 }
 
 pub fn selected_history_entry() -> Option<HistoryEntry> {

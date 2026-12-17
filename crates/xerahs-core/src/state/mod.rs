@@ -372,6 +372,7 @@ mod tests {
             filename: "shot.png".to_owned(),
             file_path: None,
             url: None,
+            destination: None,
             width: 100,
             height: 100,
             kind: "Region".to_owned(),

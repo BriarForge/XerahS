@@ -301,6 +301,62 @@ fn undo_banner() -> impl IntoElement {
     )
 }
 
+fn destination_badge(label: String, uploaded: bool) -> impl IntoElement {
+    view()
+        .px_2()
+        .py_0p5()
+        .rounded(px(99.0))
+        .border_1()
+        .border_color(move || {
+            if uploaded {
+                theme().primary.opacity(0.45)
+            } else {
+                theme().border
+            }
+        })
+        .bg(move || {
+            if uploaded {
+                theme().primary.opacity(0.12)
+            } else {
+                theme().muted
+            }
+        })
+        .child(
+            text(label)
+                .text_size(px(10.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if uploaded {
+                        theme().primary
+                    } else {
+                        theme().muted_foreground
+                    }
+                }),
+        )
+}
+
+fn meta_row(label: &'static str, value: String) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(
+            text(label)
+                .w(px(92.0))
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().muted_foreground),
+        )
+        .child(
+            text(value)
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.0))
+                .text_color(move || theme().foreground)
+                .truncate(),
+        )
+}
+
 fn empty_history_cta() -> impl IntoElement {
     ui::empty_state(
         "No captures yet",
@@ -373,6 +429,7 @@ fn history_grid_card(at: Position) -> impl IntoElement {
                 }
             }));
 
+            let dest_label = store::history_entry_destination_label(&entry);
             let mut card = view()
                 .gap_2()
                 .child(
@@ -380,18 +437,28 @@ fn history_grid_card(at: Position) -> impl IntoElement {
                         .test_id(&format!("select-{}", entry.id))
                         .accessibility_label(format!("Select {}", entry.filename))
                         .w_full()
-                        .on_press(move || store::select_history_entry(id_sel.clone()))
+                        .on_press(move || store::select_history_entry_and_preview(id_sel.clone()))
                         .child(preview),
                 )
                 .child(
                     view()
-                        .gap_0p5()
+                        .gap_1()
                         .child(
-                            text(entry.filename.clone())
-                                .text_size(px(12.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(move || theme().foreground)
-                                .truncate(),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_1()
+                                .child(
+                                    text(entry.filename.clone())
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(move || theme().foreground)
+                                        .truncate(),
+                                )
+                                .child(destination_badge(dest_label, has_url)),
                         )
                         .child(
                             text(format!(
@@ -499,6 +566,7 @@ fn history_list_row(at: Position) -> impl IntoElement {
             let file_path = entry.file_path.clone();
             let has_url = entry.url.is_some();
 
+            let dest_label = store::history_entry_destination_label(&entry);
             view()
                 .flex_row()
                 .flex_wrap()
@@ -511,7 +579,7 @@ fn history_list_row(at: Position) -> impl IntoElement {
                         .accessibility_label(format!("Select {}", entry.filename))
                         .flex_1()
                         .min_w_0()
-                        .on_press(move || store::select_history_entry(id_sel.clone()))
+                        .on_press(move || store::select_history_entry_and_preview(id_sel.clone()))
                         .child(
                             view()
                                 .flex_row()
@@ -538,11 +606,20 @@ fn history_list_row(at: Position) -> impl IntoElement {
                                         .flex_1()
                                         .min_w_0()
                                         .child(
-                                            text(entry.filename.clone())
-                                                .text_size(px(12.0))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(move || theme().foreground)
-                                                .truncate(),
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .child(
+                                                    text(entry.filename.clone())
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .text_size(px(12.0))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(move || theme().foreground)
+                                                        .truncate(),
+                                                )
+                                                .child(destination_badge(dest_label.clone(), has_url)),
                                         )
                                         .child(
                                             text(format!(
@@ -633,12 +710,20 @@ fn preview_pane() -> impl IntoElement {
             };
 
             let id_copy = entry.id.clone();
+            let id_copy_img = entry.id.clone();
+            let id_copy_path = entry.id.clone();
             let id_reveal = entry.id.clone();
             let id_edit = entry.id.clone();
             let id_del = entry.id.clone();
             let img_src = store::history_full_preview(entry.file_path.as_deref());
             let url_opt = entry.url.clone();
             let has_url = url_opt.is_some();
+            let has_file = entry.file_path.is_some();
+            let dest_label = store::history_entry_destination_label(&entry);
+            let dims_and_size = match store::history_file_size_label(entry.file_path.as_deref()) {
+                Some(sz) => format!("{} · {}×{} · {}", entry.kind, entry.width, entry.height, sz),
+                None => format!("{} · {}×{}", entry.kind, entry.width, entry.height),
+            };
 
             let visual: AnyElement = if let Some(src) = img_src {
                 image(src)
@@ -661,50 +746,135 @@ fn preview_pane() -> impl IntoElement {
                     .into_element()
             };
 
-            let mut meta = view()
-                .gap_1()
+            let header = view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
                 .child(
-                    text(entry.filename.clone())
-                        .test_id("preview-pane-filename")
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || theme().foreground)
-                        .truncate(),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            text(entry.filename.clone())
+                                .test_id("preview-pane-filename")
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().foreground)
+                                .truncate(),
+                        )
+                        .child(destination_badge(dest_label.clone(), has_url)),
                 )
-                .child(
-                    text(format!(
-                        "{} · {}×{} · {}",
-                        entry.kind, entry.width, entry.height, entry.timestamp
-                    ))
-                    .text_size(px(12.0))
-                    .text_color(move || theme().muted_foreground),
-                );
+                .child(when(
+                    || store::history_view_mode() == HistoryViewMode::GridPreview,
+                    || {
+                        ui::secondary_btn_id(
+                            "preview-close",
+                            "Close",
+                            None,
+                            || store::set_history_view_mode(HistoryViewMode::Grid),
+                        )
+                    },
+                ));
+
+            let mut meta = view()
+                .gap_1p5()
+                .p_3()
+                .rounded(px(6.0))
+                .bg(move || theme().muted.opacity(0.45))
+                .child(meta_row("Destination", dest_label))
+                .child(meta_row("Details", dims_and_size))
+                .child(meta_row("Captured", entry.timestamp.clone()));
 
             if let Some(ref p) = entry.file_path {
-                meta = meta.child(
-                    text(p.clone())
-                        .text_size(px(11.0))
-                        .text_color(move || theme().muted_foreground)
-                        .truncate(),
-                );
+                meta = meta.child(meta_row("Local File", p.clone()));
             }
             if let Some(u) = url_opt {
                 let u_open = u.clone();
                 meta = meta.child(
-                    button()
-                        .on_press(move || {
-                            let _ = open_url(&u_open);
-                        })
-                        .hover(|s| s.opacity(0.8))
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
                         .child(
-                            text(u)
-                                .text_size(px(12.0))
-                                .underline()
-                                .text_color(move || theme().primary)
-                                .truncate(),
+                            text("URL")
+                                .w(px(92.0))
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || theme().muted_foreground),
+                        )
+                        .child(
+                            button()
+                                .flex_1()
+                                .min_w_0()
+                                .on_press(move || {
+                                    let _ = open_url(&u_open);
+                                })
+                                .hover(|s| s.opacity(0.8))
+                                .child(
+                                    text(u)
+                                        .text_size(px(12.0))
+                                        .underline()
+                                        .text_color(move || theme().primary)
+                                        .truncate(),
+                                ),
                         ),
                 );
             }
+
+            let mut actions = view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(ui::primary_btn_id(
+                    "preview-copy",
+                    if has_url { "Copy URL" } else { "Copy Path" },
+                    None,
+                    move || store::history_copy_target(&id_copy),
+                ));
+
+            if has_file {
+                actions = actions.child(ui::secondary_btn_id(
+                    "preview-copy-image",
+                    "Copy Image",
+                    None,
+                    move || store::history_copy_image(&id_copy_img),
+                ));
+                if has_url {
+                    actions = actions.child(ui::secondary_btn_id(
+                        "preview-copy-path",
+                        "Copy Path",
+                        None,
+                        move || store::history_copy_path(&id_copy_path),
+                    ));
+                }
+            }
+
+            actions = actions
+                .child(ui::secondary_btn_id(
+                    "preview-reveal",
+                    "Reveal",
+                    None,
+                    move || store::history_reveal(&id_reveal),
+                ))
+                .child(ui::secondary_btn_id(
+                    "preview-edit",
+                    "Open in Editor",
+                    None,
+                    move || store::history_open_in_editor(&id_edit),
+                ))
+                .child(ui::danger_btn(
+                    "preview-delete".to_owned(),
+                    "Delete",
+                    "Delete selected capture",
+                    move || store::remove_history_entry(&id_del),
+                ));
 
             view()
                 .flex_1()
@@ -714,6 +884,7 @@ fn preview_pane() -> impl IntoElement {
                 .border_1()
                 .border_color(move || theme().border)
                 .bg(move || theme().card)
+                .child(header)
                 .child(
                     view()
                         .flex_1()
@@ -726,37 +897,7 @@ fn preview_pane() -> impl IntoElement {
                         .child(visual),
                 )
                 .child(meta)
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(ui::primary_btn_id(
-                            "preview-copy",
-                            if has_url { "Copy URL" } else { "Copy Path" },
-                            None,
-                            move || store::history_copy_target(&id_copy),
-                        ))
-                        .child(ui::secondary_btn_id(
-                            "preview-reveal",
-                            "Reveal",
-                            None,
-                            move || store::history_reveal(&id_reveal),
-                        ))
-                        .child(ui::secondary_btn_id(
-                            "preview-edit",
-                            "Open in Editor",
-                            None,
-                            move || store::history_open_in_editor(&id_edit),
-                        ))
-                        .child(ui::danger_btn(
-                            "preview-delete".to_owned(),
-                            "Delete",
-                            "Delete selected capture",
-                            move || store::remove_history_entry(&id_del),
-                        )),
-                )
+                .child(actions)
                 .into_element()
         }))
 }

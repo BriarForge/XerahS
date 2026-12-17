@@ -885,9 +885,41 @@ pub struct HistoryEntry {
     pub filename: String,
     pub file_path: Option<String>,
     pub url: Option<String>,
+    #[serde(default)]
+    pub destination: Option<String>,
     pub width: u32,
     pub height: u32,
     pub kind: String,
+}
+
+impl HistoryEntry {
+    /// Human-readable destination label (e.g. `"Amazon S3"`, `"img.fish"`, or `"Local"`).
+    pub fn destination_label(&self) -> String {
+        if let Some(ref dest) = self.destination
+            && !dest.trim().is_empty()
+        {
+            return dest.clone();
+        }
+        if let Some(ref url) = self.url
+            && !url.trim().is_empty()
+        {
+            let lower = url.to_ascii_lowercase();
+            if lower.contains("img.fish") {
+                return "img.fish".to_owned();
+            }
+            if lower.contains("amazonaws.com") || lower.contains("://s3.") {
+                return "Amazon S3".to_owned();
+            }
+            if let Some(after_scheme) = url.split("://").nth(1)
+                && let Some(host) = after_scheme.split('/').next()
+                && !host.is_empty()
+            {
+                return host.to_owned();
+            }
+            return "Uploaded".to_owned();
+        }
+        "Local".to_owned()
+    }
 }
 
 /// Bounded history store respecting CORE-027 retention limits.
