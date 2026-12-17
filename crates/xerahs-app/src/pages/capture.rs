@@ -539,7 +539,6 @@ fn history_list_row(at: Position) -> impl IntoElement {
     let entry_memo = computed(move || store::history_entry_at(at.index()));
 
     view()
-        .p_2p5()
         .rounded(px(6.0))
         .bg(move || theme().card)
         .border_1()
@@ -555,119 +554,76 @@ fn history_list_row(at: Position) -> impl IntoElement {
         })
         .child(dynamic(move || {
             let Some(entry) = entry_memo.get() else {
-                return view().h(px(48.0)).into_element();
+                return view().h(px(52.0)).into_element();
             };
             let id_sel = entry.id.clone();
-            let id_copy = entry.id.clone();
-            let id_reveal = entry.id.clone();
-            let id_edit = entry.id.clone();
-            let id_del = entry.id.clone();
-            let del_id = format!("delete-{}", entry.id);
             let file_path = entry.file_path.clone();
             let has_url = entry.url.is_some();
-
             let dest_label = store::history_entry_destination_label(&entry);
-            view()
+
+            button()
+                .test_id(&format!("select-{}", entry.id))
+                .accessibility_label(format!("Select {}", entry.filename))
+                .w_full()
+                .p_2p5()
                 .flex_row()
-                .flex_wrap()
                 .items_center()
-                .justify_between()
-                .gap_2()
+                .gap_2p5()
+                .hover(|s| s.opacity(0.9))
+                .on_press(move || store::select_history_entry_and_preview(id_sel.clone()))
                 .child(
-                    button()
-                        .test_id(&format!("select-{}", entry.id))
-                        .accessibility_label(format!("Select {}", entry.filename))
+                    view()
+                        .w(px(48.0))
+                        .h(px(36.0))
+                        .rounded(px(4.0))
+                        .bg(move || theme().muted)
+                        .items_center()
+                        .justify_center()
+                        .child(dynamic(move || {
+                            let _ = store::thumb_rev();
+                            if let Some(src) = store::history_thumbnail(file_path.as_deref()) {
+                                image(src)
+                                    .w(px(48.0))
+                                    .h(px(36.0))
+                                    .object_fit(ResizeMode::Cover)
+                                    .rounded(px(4.0))
+                                    .into_element()
+                            } else {
+                                view().into_element()
+                            }
+                        })),
+                )
+                .child(
+                    view()
                         .flex_1()
                         .min_w_0()
-                        .on_press(move || store::select_history_entry_and_preview(id_sel.clone()))
+                        .gap_1()
                         .child(
                             view()
                                 .flex_row()
                                 .items_center()
-                                .gap_2p5()
-                                .flex_1()
-                                .min_w_0()
-                                .child(dynamic(move || {
-                                    let _ = store::thumb_rev();
-                                    if let Some(src) = store::history_thumbnail(file_path.as_deref()) {
-                                        image(src)
-                                            .w(px(48.0))
-                                            .h(px(34.0))
-                                            .object_fit(ResizeMode::Cover)
-                                            .rounded(px(4.0))
-                                            .into_element()
-                                    } else {
-                                        view().into_element()
-                                    }
-                                }))
+                                .justify_between()
+                                .gap_2()
                                 .child(
-                                    view()
-                                        .gap_0p5()
+                                    text(entry.filename.clone())
                                         .flex_1()
                                         .min_w_0()
-                                        .child(
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .child(
-                                                    text(entry.filename.clone())
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .text_size(px(12.0))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(move || theme().foreground)
-                                                        .truncate(),
-                                                )
-                                                .child(destination_badge(dest_label.clone(), has_url)),
-                                        )
-                                        .child(
-                                            text(format!(
-                                                "{} · {}×{} · {}",
-                                                entry.kind, entry.width, entry.height, entry.timestamp
-                                            ))
-                                            .text_size(px(11.0))
-                                            .text_color(move || theme().muted_foreground)
-                                            .truncate(),
-                                        ),
-                                ),
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(move || theme().foreground)
+                                        .truncate(),
+                                )
+                                .child(destination_badge(dest_label.clone(), has_url)),
+                        )
+                        .child(
+                            text(format!(
+                                "{} · {}×{} · {}",
+                                entry.kind, entry.width, entry.height, entry.timestamp
+                            ))
+                            .text_size(px(11.0))
+                            .text_color(move || theme().muted_foreground)
+                            .truncate(),
                         ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(ui::secondary_btn_reactive(
-                            format!("copy-{}", entry.id),
-                            format!("Copy link or path for {}", entry.filename),
-                            move || {
-                                if has_url {
-                                    "Copy URL".into()
-                                } else {
-                                    "Copy".into()
-                                }
-                            },
-                            move || store::history_copy_target(&id_copy),
-                        ))
-                        .child(ui::secondary_btn_reactive(
-                            format!("reveal-{}", entry.id),
-                            format!("Reveal {}", entry.filename),
-                            || "Reveal".into(),
-                            move || store::history_reveal(&id_reveal),
-                        ))
-                        .child(ui::secondary_btn_reactive(
-                            format!("edit-{}", entry.id),
-                            format!("Edit {}", entry.filename),
-                            || "Edit".into(),
-                            move || store::history_open_in_editor(&id_edit),
-                        ))
-                        .child(ui::danger_btn(
-                            del_id,
-                            "Delete",
-                            format!("Delete {}", entry.filename),
-                            move || store::remove_history_entry(&id_del),
-                        )),
                 )
                 .into_element()
         }))
