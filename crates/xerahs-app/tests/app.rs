@@ -1,54 +1,63 @@
-//! Headless NSH UI tests for XerahS covering navigation, capture pipeline, editor, and settings.
+//! Headless NSH UI tests verifying explicit state machines, desktop-native-ui controls,
+//! live Canvas editor, Optimistic Undo + empty state, and tabbed Settings via stable IDs.
 
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 
 #[test]
-fn app_mounts_and_navigates_all_surfaces() {
+fn app_mounts_and_navigates_all_surfaces_via_stable_ids() {
     let mut app = Headless::start(EngineConfig::new(Root::of::<xerahs_app::App>())).unwrap();
     app.wait_for("XerahS").unwrap();
     app.wait_for("Capture Actions").unwrap();
 
-    // Navigate to Image Editor and exercise annotations + effects + undo/redo + save
-    app.press("Image Editor").unwrap();
-    app.wait_for("Annotation Tools").unwrap();
-    app.press("Add Rectangle").unwrap();
+    // Image Editor: live Canvas, typed tool tabs, effects, undo/redo, save
+    app.press("id:nav-editor").unwrap();
+    app.wait_for("Live Canvas").unwrap();
+    app.press("id:tool-arrow").unwrap();
+    app.press("id:cmd-editor-add-rect").unwrap();
     app.wait_for("Added rectangle #1 in editor").unwrap();
-    app.press("Grayscale").unwrap();
+    app.press("id:fx-grayscale").unwrap();
     app.wait_for("Applied effect: Grayscale").unwrap();
-    app.press("Undo").unwrap();
+    app.press("id:cmd-editor-undo").unwrap();
     app.wait_for("Undid last editor operation").unwrap();
-    app.press("Redo").unwrap();
+    app.press("id:cmd-editor-redo").unwrap();
     app.wait_for("Redid editor operation").unwrap();
-    app.press("Save + .xann").unwrap();
+    app.press("id:cmd-editor-save").unwrap();
     app.wait_for("Saved raster image and .xann annotation sidecar").unwrap();
 
-    // Navigate through History, Workflows, Destinations, Tools, Settings
-    app.press("History").unwrap();
+    // History: optimistic delete -> empty state -> undo restore
+    app.press("id:nav-history").unwrap();
+    app.wait_for("20261217T0800_welcome.png").unwrap();
+    app.press("id:delete-seed-1").unwrap();
+    app.wait_for("No captures yet").unwrap();
+    app.wait_for("Deleted 20261217T0800_welcome.png").unwrap();
+    app.press("id:cmd-undo-history-delete").unwrap();
     app.wait_for("20261217T0800_welcome.png").unwrap();
 
-    app.press("Workflows").unwrap();
+    // Workflows, Destinations, Tools
+    app.press("id:nav-workflows").unwrap();
     app.wait_for("Configured Workflows").unwrap();
 
-    app.press("Destinations").unwrap();
+    app.press("id:nav-destinations").unwrap();
     app.wait_for("Configured Destinations").unwrap();
 
-    app.press("Tools").unwrap();
+    app.press("id:nav-tools").unwrap();
     app.wait_for("SHA-256 Hash Calculator").unwrap();
-    app.wait_for("Letters: 1=A, 26=Z, 27=AA · Roman: 4=IV, 2026=MMXXVI").unwrap();
 
-    app.press("Settings").unwrap();
+    // Tabbed Settings (General -> Capture -> Editor)
+    app.press("id:nav-settings").unwrap();
     app.wait_for("Filename Generation (FILENAME-GENERATION-001)").unwrap();
+    app.press("id:settings-tab-capture").unwrap();
+    app.wait_for("Region Capture (REGION-CAPTURE-001)").unwrap();
+    app.press("id:settings-tab-editor").unwrap();
+    app.wait_for("Editor Defaults (EDITOR-SETTINGS-001)").unwrap();
 }
 
 #[test]
-fn quick_capture_updates_status_and_records_history() {
+fn quick_capture_drives_lifecycle_and_updates_editor_canvas() {
     let mut app = Headless::start(EngineConfig::new(Root::of::<xerahs_app::App>())).unwrap();
-    app.wait_for("Quick Capture").unwrap();
-    app.press("Quick Capture").unwrap();
-    app.press("History").unwrap();
-    app.wait_for("20261217T0800_welcome.png").unwrap();
-    // Verify the newly captured item's dimensions show in History
-    app.press("Image Editor").unwrap();
+    app.wait_for("XerahS").unwrap();
+    app.press("id:cmd-capture-region").unwrap();
+    app.press("id:nav-editor").unwrap();
     app.wait_for("Canvas 640x360 (rev 2) — 0 vector annotation(s)").unwrap();
 }

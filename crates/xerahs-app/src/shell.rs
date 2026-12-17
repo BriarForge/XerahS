@@ -1,7 +1,8 @@
-//! App shell: desktop sidebar navigation + active page surface + status bar.
+//! App shell: calm desktop sidebar + active page surface + status bar.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use xerahs_core::state::AppCommand;
 
 use crate::{
     nav::{self, Route},
@@ -26,7 +27,7 @@ pub fn shell() -> impl IntoElement {
 
 fn sidebar() -> impl IntoElement {
     view()
-        .w(px(228.0))
+        .w(px(216.0))
         .p_3()
         .gap_2()
         .bg(move || theme().sidebar)
@@ -35,23 +36,26 @@ fn sidebar() -> impl IntoElement {
         .child(
             view()
                 .px_2()
-                .py_2()
+                .py_1()
                 .gap_1()
                 .child(
                     text("XerahS")
-                        .text_lg()
+                        .text_size(px(15.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(move || theme().sidebar_foreground),
                 )
                 .child(
                     text("Native Shell · Contract 0.4.6")
-                        .text_xs()
+                        .text_size(px(11.0))
                         .text_color(move || theme().muted_foreground),
                 ),
         )
-        .child(ui::primary_btn("Quick Capture", || {
-            store::trigger_capture("Region");
-        }))
+        .child(ui::primary_btn_id(
+            "sidebar-quick-capture",
+            "Quick Capture",
+            Some(AppCommand::CaptureRegion.shortcut_hint()),
+            || store::dispatch(AppCommand::CaptureRegion),
+        ))
         .child(ui::divider())
         .child(
             view()
@@ -59,7 +63,9 @@ fn sidebar() -> impl IntoElement {
                 .gap_1()
                 .children(Route::ALL.iter().copied().map(|route| {
                     ui::nav_item(
+                        route.id(),
                         route.label(),
+                        route.shortcut(),
                         move || nav::current() == route,
                         move || nav::go(route),
                     )
@@ -87,19 +93,20 @@ fn status_bar() -> impl IntoElement {
         .flex_row()
         .items_center()
         .justify_between()
+        .h(px(28.0))
         .px_4()
-        .py_2()
         .bg(move || theme().card)
         .border_t_1()
         .border_color(move || theme().border)
         .child(
             text(store::last_status)
-                .text_xs()
+                .test_id("status-text")
+                .text_size(px(12.0))
                 .text_color(move || theme().muted_foreground),
         )
         .child(
             text("com.xerahs.app")
-                .text_xs()
+                .text_size(px(11.0))
                 .text_color(move || theme().muted_foreground),
         )
 }

@@ -25,6 +25,18 @@ impl Route {
         Route::Settings,
     ];
 
+    pub fn id(self) -> &'static str {
+        match self {
+            Route::Capture => "nav-capture",
+            Route::Editor => "nav-editor",
+            Route::History => "nav-history",
+            Route::Workflows => "nav-workflows",
+            Route::Destinations => "nav-destinations",
+            Route::Tools => "nav-tools",
+            Route::Settings => "nav-settings",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Route::Capture => "Capture",
@@ -37,15 +49,27 @@ impl Route {
         }
     }
 
+    pub fn shortcut(self) -> &'static str {
+        match self {
+            Route::Capture => "⌘1",
+            Route::Editor => "⌘2",
+            Route::History => "⌘3",
+            Route::Workflows => "⌘4",
+            Route::Destinations => "⌘5",
+            Route::Tools => "⌘6",
+            Route::Settings => "⌘,",
+        }
+    }
+
     pub fn subtitle(self) -> &'static str {
         match self {
             Route::Capture => "Region, window, and screen capture with post-capture pipeline",
-            Route::Editor => "Annotate, crop, apply effects, and export with .xann sidecars",
+            Route::Editor => "Annotate, apply effects, and export with .xann sidecars",
             Route::History => "Recent captures, saved files, and uploaded URLs",
             Route::Workflows => "Global hotkeys and automated capture pipelines",
             Route::Destinations => "Local folders and configured upload destinations",
-            Route::Tools => "Color picker, QR, hash, and image utilities",
-            Route::Settings => "Filename patterns, editor preferences, and migration",
+            Route::Tools => "SHA-256 hash calculator and step sequence utilities",
+            Route::Settings => "Filename patterns, capture behavior, and editor preferences",
         }
     }
 }

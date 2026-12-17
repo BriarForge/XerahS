@@ -1,31 +1,40 @@
-//! App-wide reactive store: private `Signal`s behind public methods (per NSH Coding Guides).
+//! App-wide reactive store backed by explicit state machines (`xerahs_core::state`).
 
 use chrono::Local;
 use nsh_core::prelude::*;
 use std::collections::BTreeMap;
 use xerahs_core::{
-    editor::{EditorSession, ImageEffectKind, apply_effect_rgba},
+    editor::{EditorSession, ImageEffectKind, RectAnnotation, apply_effect_rgba},
     filename::{self, ExpandInput, ExpansionContext, ParseMode, PreviewOutput},
     pipeline::{self, PipelineOptions, PipelineOutput, RunPipelineInput},
     settings::ApplicationSettings,
+    state::{
+        AnnotationTool, AppCommand, CaptureEvent, CaptureKind, CaptureLifecycle,
+        CaptureSettingKey, EditorSaveState, PatternValidation, SettingsTab, UndoBannerState,
+    },
     uploads::{HistoryEntry, HistoryStore, UploadDestination},
     workflows::Workflow,
 };
 
+use crate::nav::{self, Route};
+
 #[derive(Clone)]
 pub struct AppStoreState {
     pub settings: ApplicationSettings,
+    pub settings_tab: SettingsTab,
+    pub capture_lifecycle: CaptureLifecycle,
     pub editor: EditorSession,
+    pub active_tool: AnnotationTool,
     pub canvas_rgba: Vec<u8>,
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub canvas_revision: u64,
-    pub active_tool: String,
     pub history: HistoryStore,
+    pub undo_banner: UndoBannerState,
     pub workflows: Vec<Workflow>,
     pub destinations: Vec<UploadDestination>,
-    pub last_status: String,
     pub last_pipeline: Option<PipelineOutput>,
+    pub status_override: Option<String>,
     pub search_query: String,
     pub tool_hash_input: String,
 }
@@ -36,7 +45,7 @@ impl Default for AppStoreState {
         let mut history = HistoryStore::new(500);
         history.push(HistoryEntry {
             id: "seed-1".to_owned(),
-            timestamp: "2026-12-17T08:00:00".to_owned(),
+            timestamp: "2026-12-17 08:00:00".to_owned(),
             filename: "20261217T0800_welcome.png".to_owned(),
             file_path: Some("~/Pictures/XerahS/20261217T0800_welcome.png".to_owned()),
             url: None,
@@ -46,17 +55,20 @@ impl Default for AppStoreState {
         });
         Self {
             settings: ApplicationSettings::default(),
+            settings_tab: SettingsTab::General,
+            capture_lifecycle: CaptureLifecycle::Idle,
             editor: EditorSession::new(w, h),
+            active_tool: AnnotationTool::Rectangle,
             canvas_rgba: rgba,
             canvas_width: w,
             canvas_height: h,
             canvas_revision: 1,
-            active_tool: "Rectangle".to_owned(),
             history,
+            undo_banner: UndoBannerState::Hidden,
             workflows: Workflow::default_presets(),
             destinations: UploadDestination::defaults(),
-            last_status: "Ready — native NSH engine active".to_owned(),
             last_pipeline: None,
+            status_override: None,
             search_query: String::new(),
             tool_hash_input: "XerahS".to_owned(),
         }
@@ -83,15 +95,44 @@ fn state() -> Signal<AppStoreState> {
     global::<AppStoreState>()
 }
 
+/// Centralized command dispatcher (`desktop-native-ui` §2.3 Command map).
+pub fn dispatch(cmd: AppCommand) {
+    match cmd {
+        AppCommand::CaptureRegion => trigger_capture(CaptureKind::Region),
+        AppCommand::CaptureScreen => trigger_capture(CaptureKind::FullScreen),
+        AppCommand::CaptureWindow => trigger_capture(CaptureKind::ActiveWindow),
+        AppCommand::OpenEditor => nav::go(Route::Editor),
+        AppCommand::EditorAddRect => editor_add_sample_rect(),
+        AppCommand::EditorUndo => editor_undo(),
+        AppCommand::EditorRedo => editor_redo(),
+        AppCommand::EditorSave => editor_mark_saved(),
+        AppCommand::UndoHistoryDelete => undo_history_delete(),
+        AppCommand::OpenSettings => nav::go(Route::Settings),
+    }
+}
+
 pub fn last_status() -> SharedString {
-    state().with(|s| s.last_status.clone().into())
+    state().with(|s| {
+        s.status_override
+            .clone()
+            .unwrap_or_else(|| s.capture_lifecycle.summary())
+            .into()
+    })
 }
 
 pub fn settings() -> ApplicationSettings {
     state().with(|s| s.settings.clone())
 }
 
-pub fn filename_preview() -> SharedString {
+pub fn settings_tab() -> SettingsTab {
+    state().with(|s| s.settings_tab)
+}
+
+pub fn set_settings_tab(tab: SettingsTab) {
+    state().update(|s| s.settings_tab = tab);
+}
+
+pub fn pattern_validation() -> PatternValidation {
     state().with(|s| {
         let now = Local::now();
         let input = ExpandInput {
@@ -116,31 +157,48 @@ pub fn filename_preview() -> SharedString {
             },
         };
         match filename::preview(&input) {
-            PreviewOutput::Ok { value, .. } => value.into(),
-            PreviewOutput::Err { error, .. } => format!("Error: {}", error.code).into(),
+            PreviewOutput::Ok { value, .. } => PatternValidation::Valid { preview: value },
+            PreviewOutput::Err { error, .. } => PatternValidation::Invalid {
+                code: error.code,
+                offset: error.offset,
+            },
         }
     })
+}
+
+pub fn filename_preview() -> SharedString {
+    match pattern_validation() {
+        PatternValidation::Valid { preview } => preview.into(),
+        PatternValidation::Invalid { code, offset } => {
+            format!("Invalid pattern ({code} at offset {offset})").into()
+        }
+    }
 }
 
 pub fn set_filename_pattern(pattern: String) {
     state().update(|s| s.settings.filename_pattern = pattern);
 }
 
-pub fn toggle_after_capture(field: &str, value: bool) {
-    state().update(|s| match field {
-        "copy_image" => s.settings.copy_image_after_capture = value,
-        "save_image" => s.settings.save_image_after_capture = value,
-        "open_editor" => s.settings.open_editor_after_capture = value,
-        "upload" => s.settings.upload_after_capture = value,
-        "copy_url" => s.settings.copy_url_after_upload = value,
-        "quick_confirm" => s.settings.quick_confirm_region = value,
-        "snapping" => s.settings.window_snapping = value,
-        _ => {}
+pub fn set_capture_setting(key: CaptureSettingKey, value: bool) {
+    state().update(|s| match key {
+        CaptureSettingKey::CopyImage => s.settings.copy_image_after_capture = value,
+        CaptureSettingKey::SaveImage => s.settings.save_image_after_capture = value,
+        CaptureSettingKey::OpenEditor => s.settings.open_editor_after_capture = value,
+        CaptureSettingKey::Upload => s.settings.upload_after_capture = value,
+        CaptureSettingKey::CopyUrl => s.settings.copy_url_after_upload = value,
+        CaptureSettingKey::QuickConfirm => s.settings.quick_confirm_region = value,
+        CaptureSettingKey::WindowSnapping => s.settings.window_snapping = value,
     });
 }
 
-/// Runs a capture workflow through `FILENAME-GENERATION-001` and `POST-CAPTURE-ACTIONS-001`.
-pub fn trigger_capture(kind: &str) {
+/// Runs a capture workflow through the explicit [`CaptureLifecycle`] state machine,
+/// `FILENAME-GENERATION-001`, and `POST-CAPTURE-ACTIONS-001`.
+pub fn trigger_capture(kind: CaptureKind) {
+    state().update(|s| {
+        s.status_override = None;
+        s.capture_lifecycle = s.capture_lifecycle.clone().transition(CaptureEvent::Begin(kind));
+    });
+
     let backend = xerahs_platform::default_capture_backend();
     let frame = backend.capture_screen().ok();
 
@@ -163,7 +221,7 @@ pub fn trigger_capture(kind: &str) {
                 counter: s.settings.auto_increment_counter,
                 width: Some(w as u64),
                 height: Some(h as u64),
-                window_title: Some(kind.to_owned()),
+                window_title: Some(kind.label().to_owned()),
                 process_name: Some("xerahs".to_owned()),
                 user_name: None,
                 login_domain: None,
@@ -226,7 +284,7 @@ pub fn trigger_capture(kind: &str) {
             url: None,
             width: w,
             height: h,
-            kind: kind.to_owned(),
+            kind: kind.label().to_owned(),
         });
 
         let ok_count = pipe_out
@@ -234,28 +292,42 @@ pub fn trigger_capture(kind: &str) {
             .iter()
             .filter(|r| r.state == "succeeded")
             .count();
-        s.last_status = format!("{kind} captured ({w}x{h}) -> {fname} ({ok_count} actions ok)");
+        s.capture_lifecycle = s.capture_lifecycle.clone().transition(CaptureEvent::Complete {
+            filename: fname,
+            width: w,
+            height: h,
+            actions_ok: ok_count,
+        });
         s.last_pipeline = Some(pipe_out);
     });
 }
 
 // Editor store actions
-pub fn editor_summary() -> (usize, usize, usize, bool, SharedString, u32, u32) {
+pub fn editor_summary() -> (usize, usize, usize, EditorSaveState, AnnotationTool, u32, u32) {
     state().with(|s| {
+        let save_state = if s.editor.is_dirty() {
+            EditorSaveState::Dirty
+        } else {
+            EditorSaveState::Clean
+        };
         (
             s.editor.annotations.len(),
             s.editor.undo_count(),
             s.editor.redo_count(),
-            s.editor.is_dirty(),
-            s.active_tool.clone().into(),
+            save_state,
+            s.active_tool,
             s.canvas_width,
             s.canvas_height,
         )
     })
 }
 
-pub fn set_active_tool(tool: &str) {
-    state().update(|s| s.active_tool = tool.to_owned());
+pub fn active_tool() -> AnnotationTool {
+    state().with(|s| s.active_tool)
+}
+
+pub fn set_active_tool(tool: AnnotationTool) {
+    state().update(|s| s.active_tool = tool);
 }
 
 pub fn editor_add_sample_rect() {
@@ -265,7 +337,7 @@ pub fn editor_add_sample_rect() {
         let y0 = 24.0 + (idx * 18.0) % 90.0;
         s.editor.create_rectangle([x0, y0], [x0 + 110.0, y0 + 64.0]);
         s.canvas_revision += 1;
-        s.last_status = format!("Added rectangle #{} in editor", s.editor.annotations.len());
+        s.status_override = Some(format!("Added rectangle #{} in editor", s.editor.annotations.len()));
     });
 }
 
@@ -273,7 +345,7 @@ pub fn editor_undo() {
     state().update(|s| {
         if s.editor.undo() {
             s.canvas_revision += 1;
-            s.last_status = "Undid last editor operation".to_owned();
+            s.status_override = Some("Undid last editor operation".to_owned());
         }
     });
 }
@@ -282,7 +354,7 @@ pub fn editor_redo() {
     state().update(|s| {
         if s.editor.redo() {
             s.canvas_revision += 1;
-            s.last_status = "Redid editor operation".to_owned();
+            s.status_override = Some("Redid editor operation".to_owned());
         }
     });
 }
@@ -291,18 +363,31 @@ pub fn editor_apply_effect(effect: ImageEffectKind, label: &str) {
     state().update(|s| {
         apply_effect_rgba(&mut s.canvas_rgba, s.canvas_width, s.canvas_height, effect);
         s.canvas_revision += 1;
-        s.last_status = format!("Applied effect: {label}");
+        s.status_override = Some(format!("Applied effect: {label}"));
     });
 }
 
 pub fn editor_mark_saved() {
     state().update(|s| {
         s.editor.mark_saved();
-        s.last_status = "Saved raster image and .xann annotation sidecar".to_owned();
+        s.status_override = Some("Saved raster image and .xann annotation sidecar".to_owned());
     });
 }
 
-// History / Workflows / Destinations / Tools accessors
+/// Live RGBA snapshot + vector annotations for NSH `Canvas` (`Painter::draw_image_src`).
+pub fn canvas_render_data() -> (u32, u32, u64, Vec<u8>, Vec<RectAnnotation>) {
+    state().with(|s| {
+        (
+            s.canvas_width,
+            s.canvas_height,
+            s.canvas_revision,
+            s.canvas_rgba.clone(),
+            s.editor.annotations.clone(),
+        )
+    })
+}
+
+// History with Optimistic Undo (`desktop-native-ui` §5)
 pub fn history_entries() -> Vec<HistoryEntry> {
     state().with(|s| {
         let q = s.search_query.trim().to_ascii_lowercase();
@@ -328,11 +413,35 @@ pub fn set_search_query(q: String) {
 
 pub fn remove_history_entry(id: &str) {
     state().update(|s| {
-        s.history.remove(id);
-        s.last_status = format!("Removed history entry {id}");
+        if let Some(pos) = s.history.entries.iter().position(|e| e.id == id) {
+            let removed = s.history.entries.remove(pos);
+            let name = removed.filename.clone();
+            s.undo_banner = UndoBannerState::record_delete(removed, pos);
+            s.status_override = Some(format!("Deleted {name} (Undo available)"));
+        }
     });
 }
 
+pub fn undo_history_delete() {
+    state().update(|s| {
+        if let Some((entry, idx)) = s.undo_banner.take_restore() {
+            let name = entry.filename.clone();
+            let pos = idx.min(s.history.entries.len());
+            s.history.entries.insert(pos, entry);
+            s.status_override = Some(format!("Restored {name}"));
+        }
+    });
+}
+
+pub fn dismiss_undo_banner() {
+    state().update(|s| s.undo_banner.dismiss());
+}
+
+pub fn undo_banner() -> UndoBannerState {
+    state().with(|s| s.undo_banner.clone())
+}
+
+// Workflows / Destinations / Tools
 pub fn workflows() -> Vec<Workflow> {
     state().with(|s| s.workflows.clone())
 }
@@ -357,7 +466,7 @@ pub fn set_default_destination(id: &str) {
                 d.enabled = true;
             }
         }
-        s.last_status = format!("Default upload destination set to {id}");
+        s.status_override = Some(format!("Default upload destination set to {id}"));
     });
 }
 
@@ -376,16 +485,5 @@ pub fn tool_sha256_hex() -> SharedString {
         hasher.update(s.tool_hash_input.as_bytes());
         let digest = hasher.finalize();
         digest.iter().map(|b| format!("{b:02x}")).collect::<String>().into()
-    })
-}
-
-pub fn canvas_snapshot() -> (u32, u32, u64, Vec<xerahs_core::editor::RectAnnotation>) {
-    state().with(|s| {
-        (
-            s.canvas_width,
-            s.canvas_height,
-            s.canvas_revision,
-            s.editor.annotations.clone(),
-        )
     })
 }

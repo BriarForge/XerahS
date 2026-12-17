@@ -6,5 +6,6 @@ pub mod filename;
 pub mod mobile;
 pub mod pipeline;
 pub mod settings;
+pub mod state;
 pub mod uploads;
 pub mod workflows;

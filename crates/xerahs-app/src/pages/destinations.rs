@@ -8,8 +8,8 @@ use crate::{nav::Route, store, ui};
 pub fn destinations_page() -> impl IntoElement {
     scroll().flex_1().child(
         view()
-            .p_6()
-            .gap_5()
+            .p_5()
+            .gap_4()
             .child(ui::page_header(
                 Route::Destinations.label(),
                 Route::Destinations.subtitle(),
@@ -28,7 +28,7 @@ pub fn destinations_page() -> impl IntoElement {
                                 .items_center()
                                 .justify_between()
                                 .p_3()
-                                .rounded(move || theme().radius)
+                                .rounded(px(6.0))
                                 .bg(move || theme().background)
                                 .border_1()
                                 .border_color(move || theme().border)
@@ -37,18 +37,20 @@ pub fn destinations_page() -> impl IntoElement {
                                         .gap_1()
                                         .child(
                                             text(item.name.clone())
-                                                .text_sm()
+                                                .text_size(px(13.0))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(move || theme().foreground),
                                         )
                                         .child(
                                             text(format!("{} · {}", item.kind, item.endpoint))
-                                                .text_xs()
+                                                .text_size(px(12.0))
                                                 .text_color(move || theme().muted_foreground),
                                         ),
                                 )
-                                .child(ui::secondary_btn(
+                                .child(ui::secondary_btn_id(
+                                    "set-default-destination",
                                     if item.is_default { "Default" } else { "Set Default" },
+                                    None,
                                     move || store::set_default_destination(&id),
                                 ))
                         },
