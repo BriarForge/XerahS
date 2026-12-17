@@ -1,11 +1,17 @@
-//! Signature XerahS GPU WGSL `screen_effect()` — **Optical Aperture & Prism Shutter Pulse**.
+//! Signature XerahS GPU WGSL `shader()` overlay — **Optical Aperture & Prism Shutter Pulse**.
 //!
 //! Designed specifically for XerahS's capture/lens identity:
-//! - An expanding 8-blade optical aperture shockwave with real radial + tangential RGB prism dispersion
-//! - A razor-fine luminous viewfinder grid & crosshair micro-reticle that illuminates only inside the
-//!   passing wave crest as it scans across the live UI (`sample_content(uv)`)
-//! - Electric-cyan → royal-violet → warm-gold spectral bloom + cinematic optical vignette during the
-//!   600 ms A/B slot restart hold.
+//! - Expanding 8-blade optical aperture shockwave originating from the bottom-left Sidebar Update
+//!   Island, with three offset RGB spectral prism dispersion arcs (ruby/magenta leading, electric
+//!   cyan core, royal violet/gold trailing)
+//! - Volumetric rotating aperture light rays + secondary harmonic echo ring
+//! - Razor-fine luminous viewfinder micro-grid & crosshair reticle illuminated ONLY inside the
+//!   passing wave crest
+//! - Cinematic deep-sapphire optical vignette + pulsing aperture halo around the centered Restart
+//!   pill during the 600 ms A/B slot restart hold
+//! - Runs as a full-window GPU `shader()` (`ShaderRole::Fill`) at `render_scale(0.6)` with straight
+//!   alpha compositing over the live UI — zero CPU readback, silky 60 FPS even on 4K displays, with
+//!   automatic fallback if `!shaders_available()`.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -13,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use nsh_base::theme;
 use nsh_core::{
-    element::screen_effect,
+    element::shader,
     prelude::*,
     shader::Shader,
 };
@@ -22,7 +28,7 @@ const BEAM_MS: f32 = 1350.0;
 const RESTART_HOLD_MS: u64 = 600;
 const BEHIND: f32 = 0.28;
 const BEAM_SPREAD: f32 = 0.48;
-const BEAM_ALPHA: f32 = 0.92;
+const BEAM_ALPHA: f32 = 0.96;
 
 const XERAHS_APERTURE_WGSL: &str = r#"
 struct Uniforms {
@@ -35,14 +41,14 @@ struct Uniforms {
     u_origin: vec2f,
 }
 
-const AHEAD: f32 = 0.10;
+const AHEAD: f32 = 0.11;
 const BEHIND: f32 = 0.28;
 const SPREAD: f32 = 0.48;
 
 // Cinema-lens spectral prism palette (deep sapphire -> electric cyan -> violet -> warm gold)
 fn prism_color(t: f32) -> vec3f {
-    let a = vec3f(0.45, 0.56, 0.72);
-    let b = vec3f(0.45, 0.42, 0.34);
+    let a = vec3f(0.46, 0.58, 0.76);
+    let b = vec3f(0.46, 0.42, 0.34);
     let c = vec3f(1.00, 1.00, 1.00);
     let d = vec3f(0.55, 0.20, 0.08);
     return clamp(a + b * cos(6.2831853 * (c * t + d)), vec3f(0.0), vec3f(1.0));
@@ -56,71 +62,80 @@ fn shade(uv: vec2f) -> vec4f {
     let t = nsh.time;
     let angle = atan2(p.y, p.x);
 
-    // 8-blade camera aperture subtle geometric contour + gentle organic breath
+    // 8-blade camera aperture geometric contour + subtle harmonic breath
     let aperture_shape = 1.0
-        + 0.035 * cos(angle * 8.0 - t * 2.4)
-        + 0.014 * sin(angle * 16.0 + t * 3.8);
+        + 0.036 * cos(angle * 8.0 - t * 2.6)
+        + 0.015 * sin(angle * 16.0 + t * 4.2);
     let ring = uniforms.u_radius * aperture_shape;
     let s = dist - ring;
     let reach = select(BEHIND, AHEAD, s > 0.0) * SPREAD;
+    let active_wave = 1.0 - uniforms.u_holding;
 
-    // 1. Optical lens refraction + RGB spectral prism dispersion (radial + slight swirl)
-    let u = s / max(reach * 0.42, 0.001);
-    let crest = exp(-(u * u));
-    let trough = exp(-pow((u + 2.2) / 1.35, 2.0));
-    let env = sin(3.1415926 * clamp(uniforms.u_progress, 0.0, 1.0))
-        * smoothstep(0.015, 0.11, uniforms.u_radius)
-        * (1.0 - uniforms.u_holding);
-    let wave = (crest * 28.0 - trough * 10.0) * env;
-    let radial = select(vec2f(0.0, 0.0), p / max(dist, 0.0001), dist > 0.0001);
-    let tangent = vec2f(-radial.y, radial.x);
-    let disp_r = (radial * wave * uniforms.u_direction * 1.30 + tangent * crest * 4.5 * env) / res;
-    let disp_g = (radial * wave * uniforms.u_direction * 1.00) / res;
-    let disp_b = (radial * wave * uniforms.u_direction * 0.70 - tangent * crest * 4.5 * env) / res;
+    // 1. Chromatic prism dispersion: three offset spectral shockwave rings (R ahead, G core, B trailing)
+    let split = 0.018 * uniforms.u_direction;
+    let s_r = s - split;
+    let s_g = s;
+    let s_b = s + split;
 
-    let sr = sample_content(clamp(uv + disp_r, vec2f(0.0), vec2f(1.0)));
-    let sg = sample_content(clamp(uv + disp_g, vec2f(0.0), vec2f(1.0)));
-    let sb = sample_content(clamp(uv + disp_b, vec2f(0.0), vec2f(1.0)));
-    let refracted = vec3f(sr.r, sg.g, sb.b);
+    let crest_r = exp(-(s_r * s_r) / max((reach * 0.28) * (reach * 0.28), 0.0001)) * uniforms.u_alpha * active_wave;
+    let crest_g = exp(-(s_g * s_g) / max((reach * 0.24) * (reach * 0.24), 0.0001)) * uniforms.u_alpha * active_wave;
+    let crest_b = exp(-(s_b * s_b) / max((reach * 0.28) * (reach * 0.28), 0.0001)) * uniforms.u_alpha * active_wave;
 
-    // 2. Razor-sharp optical shockwave + trailing luminous prism wash
-    let band = exp(-(s * s) / max(reach * reach, 0.0001)) * uniforms.u_alpha;
-    let razor = exp(-(s * s) / max((reach * 0.14) * (reach * 0.14), 0.00005)) * uniforms.u_alpha;
-    let inner_echo = exp(-pow((s + reach * 0.55) / max(reach * 0.22, 0.001), 2.0))
+    // Broad luminous prism wash + razor-sharp white-cyan leading shutter edge
+    let band = exp(-(s * s) / max(reach * reach, 0.0001)) * uniforms.u_alpha * active_wave;
+    let razor = exp(-(s * s) / max((reach * 0.11) * (reach * 0.11), 0.00004)) * uniforms.u_alpha * active_wave;
+    let inner_echo = exp(-pow((s + reach * 0.58) / max(reach * 0.20, 0.001), 2.0))
         * uniforms.u_alpha
-        * 0.48;
+        * active_wave
+        * 0.56;
 
-    let hue = uniforms.u_progress * 0.65 + s * 1.35 + 0.18 * sin(angle * 4.0 - t * 2.0);
+    // Volumetric rotating 8-blade aperture rays riding inside the wave band
+    let rays = pow(0.5 + 0.5 * cos(angle * 8.0 - t * 3.0 + dist * 4.0), 4.0) * band * 0.55;
+
+    let hue = uniforms.u_progress * 0.72 + s * 1.45 + 0.16 * sin(angle * 4.0 - t * 2.2);
     let prism = prism_color(hue);
-    let echo_col = prism_color(hue + 0.38);
+    let echo_col = prism_color(hue + 0.36);
 
-    // 3. Precision viewfinder micro-grid & crosshair shimmer illuminated ONLY inside the wave band
+    // 2. Precision viewfinder micro-grid & tick shimmer illuminated ONLY inside the wave band
     let grid_spacing = 36.0;
     let gx = abs(fract(frag.x / grid_spacing + 0.5) - 0.5) * grid_spacing;
     let gy = abs(fract(frag.y / grid_spacing + 0.5) - 0.5) * grid_spacing;
-    let grid_line = max(1.0 - smoothstep(0.0, 1.15, gx), 1.0 - smoothstep(0.0, 1.15, gy));
-    let viewfinder = grid_line * band * 0.42 * (1.0 - uniforms.u_holding);
+    let grid_line = max(1.0 - smoothstep(0.0, 1.35, gx), 1.0 - smoothstep(0.0, 1.35, gy));
+    let viewfinder = grid_line * band * 0.55;
 
-    // Compose refracted UI + prism bloom + razor highlight + viewfinder scan grid
-    var color = mix(refracted, prism, band * 0.46)
-        + prism * (band * 0.40)
-        + echo_col * (inner_echo * 0.55)
-        + vec3f(0.82, 0.95, 1.00) * (razor * 0.72)
-        + vec3f(0.55, 0.88, 1.00) * viewfinder;
+    // Compose spectral RGB split + prism wash + echo + razor edge + rays + viewfinder grid
+    let chroma_split = vec3f(crest_r * 1.00, crest_g * 0.92, crest_b * 1.08);
+    var rgb = prism * (band * 0.52)
+        + chroma_split * 0.62
+        + echo_col * (inner_echo * 0.72)
+        + vec3f(0.86, 0.97, 1.00) * (razor * 0.95)
+        + vec3f(0.42, 0.85, 1.00) * (rays + viewfinder);
 
-    // 4. Cinematic optical vignette & soft center-aperture glow during Restart hold
+    var alpha = clamp(
+        band * 0.52
+            + max(crest_r, max(crest_g, crest_b)) * 0.45
+            + inner_echo * 0.42
+            + razor * 0.82
+            + (rays + viewfinder) * 0.40,
+        0.0,
+        0.92,
+    );
+
+    // 3. Cinematic deep-sapphire optical vignette & pulsing center-aperture halo during Restart hold
     let center_d = length((uv - vec2f(0.5, 0.5)) * vec2f(res.x / res.y, 1.0));
-    let vignette = smoothstep(0.28, 0.98, center_d);
+    let vignette = smoothstep(0.22, 0.95, center_d);
     let hold_strength = uniforms.u_holding * 1.0
-        + (1.0 - uniforms.u_holding) * smoothstep(0.58, 1.0, uniforms.u_progress) * max(0.0, -uniforms.u_direction);
-    let dim = (0.16 + 0.36 * vignette) * hold_strength;
-    color = color * (1.0 - dim);
+        + (1.0 - uniforms.u_holding) * smoothstep(0.52, 1.0, uniforms.u_progress) * max(0.0, -uniforms.u_direction);
+    let dim_alpha = (0.20 + 0.42 * vignette) * hold_strength;
+    let dark_tint = vec3f(0.03, 0.06, 0.14);
 
-    // Subtle pulsing sapphire-cyan halo around the centered Restart pill during hold
-    let halo = exp(-pow((center_d - 0.18) / 0.09, 2.0)) * uniforms.u_holding * (0.18 + 0.08 * sin(t * 6.0));
-    color = color + vec3f(0.25, 0.72, 1.00) * halo;
+    // Blend dark optical vignette underneath the luminous wave
+    let combined_alpha = clamp(alpha + dim_alpha * (1.0 - alpha), 0.0, 0.94);
+    let halo = exp(-pow((center_d - 0.17) / 0.085, 2.0)) * uniforms.u_holding * (0.32 + 0.12 * sin(t * 6.5));
+    let final_rgb = mix(dark_tint, clamp(rgb, vec3f(0.0), vec3f(1.0)), clamp(alpha / max(combined_alpha, 0.001), 0.0, 1.0))
+        + vec3f(0.28, 0.78, 1.00) * halo;
 
-    return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
+    return vec4f(clamp(final_rgb, vec3f(0.0), vec3f(1.0)), clamp(combined_alpha + halo * 0.65, 0.0, 0.96));
 }
 "#;
 
@@ -184,6 +199,13 @@ pub fn start_beam(
         on_complete();
         return;
     }
+
+    log::info!(
+        "update_fx: start_beam(direction_out={}, shaders_available={}, label={:?})",
+        direction_out,
+        shaders_available(),
+        label
+    );
 
     let run_id = ACTIVE_RUN_ID.with(|cell| {
         let mut id = cell.borrow_mut();
@@ -296,12 +318,20 @@ fn compute_uniforms(st: &UpdateBeamState) -> (f32, f32, f32, f32, f32, [f32; 2])
     (radius, st.progress, alpha, dir, holding, [ox, oy])
 }
 
-/// Full-window GPU `screen_effect()` + centered Restart hold pill.
+/// Full-window GPU `shader()` overlay + centered Restart hold pill.
 pub fn update_beam_overlay() -> impl IntoElement {
     when(is_active, || {
-        let shader_el: AnyElement = if let Some(shader) = compiled_beam_shader() {
-            screen_effect()
-                .source(shader)
+        let shader_el: AnyElement = if shaders_available()
+            && let Some(compiled) = compiled_beam_shader()
+        {
+            shader()
+                .absolute()
+                .inset_0()
+                .w_full()
+                .h_full()
+                .pointer_events(PointerEvents::None)
+                .source(compiled)
+                .render_scale(0.6_f32)
                 .uniform("u_radius", || compute_uniforms(&beam_signal().get()).0)
                 .uniform("u_progress", || compute_uniforms(&beam_signal().get()).1)
                 .uniform("u_alpha", || compute_uniforms(&beam_signal().get()).2)
@@ -309,9 +339,28 @@ pub fn update_beam_overlay() -> impl IntoElement {
                 .uniform("u_holding", || compute_uniforms(&beam_signal().get()).4)
                 .uniform("u_pad", 0.0_f32)
                 .uniform("u_origin", || compute_uniforms(&beam_signal().get()).5)
+                .on_ready(|| {
+                    log::info!("update_fx: GPU aperture shader first frame ready");
+                })
+                .on_error(|err: &ShaderErrorEvent| {
+                    log::warn!("update_fx: GPU aperture shader refused: {}", err.message);
+                })
                 .into_element()
         } else {
-            view().into_element()
+            view()
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None)
+                .bg(move || {
+                    let st = beam_signal().get();
+                    let a = if st.holding {
+                        0.42
+                    } else {
+                        (st.progress * 0.28).min(0.28)
+                    };
+                    theme().primary.opacity(a)
+                })
+                .into_element()
         };
 
         view()
