@@ -202,15 +202,225 @@ fn expand_tilde(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+#[derive(Clone)]
+struct WorkflowsState {
+    items: Vec<Workflow>,
+}
+
+impl Default for WorkflowsState {
+    fn default() -> Self {
+        Self {
+            items: load_persisted_workflows(),
+        }
+    }
+}
+
+fn workflows_signal() -> Signal<WorkflowsState> {
+    global::<WorkflowsState>()
+}
+
 #[derive(Clone, Default)]
 struct HotkeyRegistryState {
     statuses: BTreeMap<String, HotkeyRegistrationState>,
+}
+
+/// Separate signal for press-to-record UI state so updating `HotkeyRegistryState`
+/// (`set_hotkey_registration`) NEVER invalidates the global-shortcut `effect`!
+#[derive(Clone, Default)]
+struct HotkeyRecorderState {
     recording_id: Option<String>,
     recording_preview: Option<String>,
 }
 
 fn hotkey_registry() -> Signal<HotkeyRegistryState> {
     global::<HotkeyRegistryState>()
+}
+
+fn hotkey_recorder() -> Signal<HotkeyRecorderState> {
+    global::<HotkeyRecorderState>()
+}
+
+/// Live state for the native NSH fullscreen Region Capture Overlay (`REGION-CAPTURE-001`).
+#[derive(Clone)]
+pub struct RegionOverlayRender {
+    pub backdrop: ImageSrc,
+    pub image_width: u32,
+    pub image_height: u32,
+    pub viewport: (f32, f32),
+    pub pointer: (f32, f32),
+    pub drag_start: Option<(f32, f32)>,
+    pub drag_end: Option<(f32, f32)>,
+}
+
+impl RegionOverlayRender {
+    pub fn selection_logical(&self) -> Option<(f32, f32, f32, f32)> {
+        let (s, e) = (self.drag_start?, self.drag_end?);
+        let x0 = s.0.min(e.0);
+        let y0 = s.1.min(e.1);
+        let x1 = s.0.max(e.0);
+        let y1 = s.1.max(e.1);
+        if (x1 - x0) >= 2.0 && (y1 - y0) >= 2.0 {
+            Some((x0, y0, x1, y1))
+        } else {
+            None
+        }
+    }
+
+    pub fn selection_pixel_rect(&self) -> Option<[u32; 4]> {
+        let (x0, y0, x1, y1) = self.selection_logical()?;
+        let vw = self.viewport.0.max(1.0);
+        let vh = self.viewport.1.max(1.0);
+        let sx = self.image_width as f32 / vw;
+        let sy = self.image_height as f32 / vh;
+        let px0 = (x0 * sx).round().clamp(0.0, self.image_width as f32) as u32;
+        let py0 = (y0 * sy).round().clamp(0.0, self.image_height as f32) as u32;
+        let px1 = (x1 * sx).round().clamp(0.0, self.image_width as f32) as u32;
+        let py1 = (y1 * sy).round().clamp(0.0, self.image_height as f32) as u32;
+        if px1 > px0 + 2 && py1 > py0 + 2 {
+            Some([px0, py0, px1, py1])
+        } else {
+            None
+        }
+    }
+
+    pub fn selection_pixel_size(&self) -> (u32, u32) {
+        self.selection_pixel_rect()
+            .map(|r| (r[2].saturating_sub(r[0]), r[3].saturating_sub(r[1])))
+            .unwrap_or((0, 0))
+    }
+}
+
+#[derive(Clone, Default)]
+struct RegionOverlayState {
+    open: bool,
+    rgba: Vec<u8>,
+    render: Option<RegionOverlayRender>,
+    dragging: bool,
+    after_capture: Option<Vec<String>>,
+}
+
+fn region_overlay() -> Signal<RegionOverlayState> {
+    global::<RegionOverlayState>()
+}
+
+pub fn region_overlay_open() -> bool {
+    region_overlay().with(|o| o.open)
+}
+
+pub fn region_overlay_render_data() -> Option<RegionOverlayRender> {
+    region_overlay().with(|o| o.render.clone())
+}
+
+pub fn set_region_overlay_viewport(width: f32, height: f32) {
+    if width < 10.0 || height < 10.0 {
+        return;
+    }
+    region_overlay().update(|o| {
+        if let Some(ref mut r) = o.render {
+            r.viewport = (width, height);
+        }
+    });
+}
+
+pub fn region_overlay_pointer_down(x: f32, y: f32) {
+    region_overlay().update(|o| {
+        o.dragging = true;
+        if let Some(ref mut r) = o.render {
+            r.pointer = (x, y);
+            r.drag_start = Some((x, y));
+            r.drag_end = Some((x, y));
+        }
+    });
+}
+
+pub fn region_overlay_pointer_move(x: f32, y: f32) {
+    region_overlay().update(|o| {
+        if let Some(ref mut r) = o.render {
+            r.pointer = (x, y);
+            if o.dragging {
+                r.drag_end = Some((x, y));
+            }
+        }
+    });
+}
+
+pub fn region_overlay_pointer_up(x: f32, y: f32) {
+    let quick_confirm = state().with_untracked(|s| s.settings.quick_confirm_region);
+    let mut should_confirm = false;
+    region_overlay().update(|o| {
+        if o.dragging {
+            o.dragging = false;
+            if let Some(ref mut r) = o.render {
+                r.pointer = (x, y);
+                r.drag_end = Some((x, y));
+                if quick_confirm && r.selection_pixel_rect().is_some() {
+                    should_confirm = true;
+                }
+            }
+        }
+    });
+    if should_confirm {
+        confirm_region_overlay();
+    }
+}
+
+pub fn nudge_region_overlay(dx: f32, dy: f32) {
+    region_overlay().update(|o| {
+        if let Some(ref mut r) = o.render {
+            if let (Some(mut s), Some(mut e)) = (r.drag_start, r.drag_end) {
+                s.0 = (s.0 + dx).clamp(0.0, r.viewport.0);
+                s.1 = (s.1 + dy).clamp(0.0, r.viewport.1);
+                e.0 = (e.0 + dx).clamp(0.0, r.viewport.0);
+                e.1 = (e.1 + dy).clamp(0.0, r.viewport.1);
+                r.drag_start = Some(s);
+                r.drag_end = Some(e);
+            }
+        }
+    });
+}
+
+pub fn cancel_region_overlay() {
+    let was_open = region_overlay().with_untracked(|o| o.open);
+    if !was_open {
+        return;
+    }
+    region_overlay().update(|o| {
+        o.open = false;
+        o.dragging = false;
+        o.rgba.clear();
+        o.render = None;
+        o.after_capture = None;
+    });
+    state().update(|s| {
+        s.capture_lifecycle = s.capture_lifecycle.clone().transition(CaptureEvent::Cancel);
+    });
+}
+
+pub fn confirm_region_overlay() {
+    let mut taken: Option<(u32, u32, Vec<u8>, Option<Vec<String>>)> = None;
+    region_overlay().update(|o| {
+        if let Some(ref r) = o.render {
+            if let Some(rect) = r.selection_pixel_rect() {
+                if let Some((cw, ch, cropped)) =
+                    crop_rgba(&o.rgba, r.image_width, r.image_height, rect)
+                {
+                    taken = Some((cw, ch, cropped, o.after_capture.take()));
+                }
+            }
+        }
+        o.open = false;
+        o.dragging = false;
+        o.rgba.clear();
+        o.render = None;
+        o.after_capture = None;
+    });
+    if let Some((w, h, rgba, actions)) = taken {
+        finalize_captured_frame(CaptureKind::Region, w, h, rgba, actions);
+    } else {
+        state().update(|s| {
+            s.capture_lifecycle = s.capture_lifecycle.clone().transition(CaptureEvent::Cancel);
+        });
+    }
 }
 
 /// Checks if a `KeyEvent` is strictly a modifier key press (`Ctrl`, `Shift`, `Alt`, `Meta`/`Super`).
@@ -362,7 +572,6 @@ pub struct AppStoreState {
     pub drag_preview: Option<([f64; 2], [f64; 2])>,
     pub history: HistoryStore,
     pub undo_banner: UndoBannerState,
-    pub workflows: Vec<Workflow>,
     pub destinations: Vec<UploadDestination>,
     pub last_pipeline: Option<PipelineOutput>,
     pub status_override: Option<String>,
@@ -400,7 +609,6 @@ impl Default for AppStoreState {
             drag_preview: None,
             history,
             undo_banner: UndoBannerState::Hidden,
-            workflows: load_persisted_workflows(),
             destinations: load_persisted_destinations(),
             last_pipeline: None,
             status_override: None,
@@ -708,7 +916,7 @@ pub fn trigger_capture(kind: CaptureKind) {
 
 /// Executes a configured workflow by ID (used by both global hotkeys and the Workflows UI).
 pub fn run_workflow(id: &str) {
-    let wf = state().with_untracked(|s| s.workflows.iter().find(|w| w.id == id).cloned());
+    let wf = workflows_signal().with_untracked(|w| w.items.iter().find(|x| x.id == id).cloned());
     let Some(wf) = wf else {
         return;
     };
@@ -727,6 +935,33 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
     });
 
     let backend = xerahs_platform::default_capture_backend();
+    // On live desktop sessions, Region capture opens the native NSH AboveDock fullscreen overlay
+    // (frozen screen backdrop + dimmed mask + crosshair + live WxH + drag/nudge/Esc/Enter).
+    if kind == CaptureKind::Region && std::env::var_os("XERAHS_HEADLESS").is_none() {
+        let frame = backend.capture_screen().ok();
+        let (w, h, rgba) = match frame {
+            Some(f) => (f.width, f.height, f.rgba),
+            None => make_sample_canvas(1280, 720),
+        };
+        let backdrop = ImageSrc::rgba(w, h, rgba.clone());
+        region_overlay().update(|o| {
+            o.open = true;
+            o.dragging = false;
+            o.rgba = rgba;
+            o.after_capture = after_capture_override;
+            o.render = Some(RegionOverlayRender {
+                backdrop,
+                image_width: w,
+                image_height: h,
+                viewport: (1920.0, 1080.0),
+                pointer: (960.0, 540.0),
+                drag_start: None,
+                drag_end: None,
+            });
+        });
+        return;
+    }
+
     let frame = match kind {
         CaptureKind::Region => match backend.capture_interactive_region() {
             Ok(Some(f)) => Some(f),
@@ -743,15 +978,26 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
         CaptureKind::FullScreen => backend.capture_screen().ok(),
     };
 
+    let (w, h, rgba) = match frame {
+        Some(f) => (f.width, f.height, f.rgba),
+        None => make_sample_canvas(640, 360),
+    };
+    finalize_captured_frame(kind, w, h, rgba, after_capture_override);
+}
+
+fn finalize_captured_frame(
+    kind: CaptureKind,
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+    after_capture_override: Option<Vec<String>>,
+) {
     let mut open_editor = false;
     let mut save_to_disk: Option<(PathBuf, u32, u32, Vec<u8>)> = None;
     let mut copy_to_clipboard: Option<(u32, u32, Vec<u8>)> = None;
+    let mut hist_snap: Option<HistoryStore> = None;
 
     state().update(|s| {
-        let (w, h, rgba) = match frame {
-            Some(f) => (f.width, f.height, f.rgba),
-            None => make_sample_canvas(640, 360),
-        };
 
         let now = Local::now();
         let expand_in = ExpandInput {
@@ -865,7 +1111,12 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
             actions_ok: ok_count,
         });
         s.last_pipeline = Some(pipe_out);
+        hist_snap = Some(s.history.clone());
     });
+
+    if let Some(h) = hist_snap {
+        persist_history(&h);
+    }
 
     if let Some((path, w, h, rgba)) = save_to_disk {
         if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
@@ -1532,25 +1783,25 @@ pub fn undo_banner() -> UndoBannerState {
 
 // Workflows / Destinations / Tools
 pub fn workflows() -> Vec<Workflow> {
-    state().with(|s| s.workflows.clone())
+    workflows_signal().with(|w| w.items.clone())
 }
 
 pub fn workflow_hotkey(id: &str) -> String {
-    state().with(|s| {
-        s.workflows
+    workflows_signal().with(|w| {
+        w.items
             .iter()
-            .find(|w| w.id == id)
-            .map(|w| w.hotkey.clone())
+            .find(|wf| wf.id == id)
+            .map(|wf| wf.hotkey.clone())
             .unwrap_or_default()
     })
 }
 
 pub fn region_capture_hotkey() -> SharedString {
-    state().with(|s| {
-        s.workflows
+    workflows_signal().with(|w| {
+        w.items
             .iter()
-            .find(|w| w.id == "capture-region" && w.enabled)
-            .map(|w| w.hotkey.clone())
+            .find(|wf| wf.id == "capture-region" && wf.enabled)
+            .map(|wf| wf.hotkey.clone())
             .unwrap_or_else(|| "Print".to_owned())
             .into()
     })
@@ -1558,34 +1809,37 @@ pub fn region_capture_hotkey() -> SharedString {
 
 pub fn toggle_workflow(id: &str) {
     let mut snapshot = Vec::new();
-    state().update(|s| {
-        if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
+    let mut msg = None;
+    workflows_signal().update(|w| {
+        if let Some(wf) = w.items.iter_mut().find(|x| x.id == id) {
             wf.enabled = !wf.enabled;
             let state_label = if wf.enabled { "enabled" } else { "disabled" };
-            s.status_override = Some(format!("Workflow '{}' {state_label}", wf.name));
+            msg = Some(format!("Workflow '{}' {state_label}", wf.name));
         }
-        snapshot = s.workflows.clone();
+        snapshot = w.items.clone();
     });
+    if let Some(m) = msg {
+        state().update(|s| s.status_override = Some(m));
+    }
     persist_workflows(&snapshot);
 }
 
 pub fn set_workflow_hotkey(id: &str, hotkey: String) {
     let mut snapshot = Vec::new();
-    state().update(|s| {
-        if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
+    let mut msg = None;
+    workflows_signal().update(|w| {
+        if let Some(wf) = w.items.iter_mut().find(|x| x.id == id) {
             wf.hotkey = hotkey.clone();
-            match validate_hotkey(&hotkey) {
-                Ok(canonical) => {
-                    s.status_override =
-                        Some(format!("Hotkey for '{}' set to {canonical}", wf.name));
-                }
-                Err(err) => {
-                    s.status_override = Some(format!("Invalid hotkey for '{}': {err}", wf.name));
-                }
-            }
+            msg = Some(match validate_hotkey(&hotkey) {
+                Ok(canonical) => format!("Hotkey for '{}' set to {canonical}", wf.name),
+                Err(err) => format!("Invalid hotkey for '{}': {err}", wf.name),
+            });
         }
-        snapshot = s.workflows.clone();
+        snapshot = w.items.clone();
     });
+    if let Some(m) = msg {
+        state().update(|s| s.status_override = Some(m));
+    }
     if validate_hotkey(&hotkey).is_ok() {
         persist_workflows(&snapshot);
     }
@@ -1607,23 +1861,23 @@ pub fn hotkey_registration(id: &str) -> HotkeyRegistrationState {
 }
 
 pub fn is_recording_hotkeys() -> bool {
-    hotkey_registry().with(|r| r.recording_id.is_some())
+    hotkey_recorder().with(|r| r.recording_id.is_some())
 }
 
 pub fn recording_workflow_id() -> Option<String> {
-    hotkey_registry().with(|r| r.recording_id.clone())
+    hotkey_recorder().with(|r| r.recording_id.clone())
 }
 
 pub fn recording_workflow_id_untracked() -> Option<String> {
-    hotkey_registry().with_untracked(|r| r.recording_id.clone())
+    hotkey_recorder().with_untracked(|r| r.recording_id.clone())
 }
 
 pub fn recording_preview() -> Option<String> {
-    hotkey_registry().with(|r| r.recording_preview.clone())
+    hotkey_recorder().with(|r| r.recording_preview.clone())
 }
 
 pub fn start_recording_hotkey(id: &str) {
-    hotkey_registry().update(|r| {
+    hotkey_recorder().update(|r| {
         if r.recording_id.as_deref() == Some(id) {
             r.recording_id = None;
             r.recording_preview = None;
@@ -1635,13 +1889,13 @@ pub fn start_recording_hotkey(id: &str) {
 }
 
 pub fn set_recording_preview(preview: Option<String>) {
-    hotkey_registry().update(|r| {
+    hotkey_recorder().update(|r| {
         r.recording_preview = preview;
     });
 }
 
 pub fn stop_recording_hotkey() {
-    hotkey_registry().update(|r| {
+    hotkey_recorder().update(|r| {
         r.recording_id = None;
         r.recording_preview = None;
     });
@@ -1650,21 +1904,27 @@ pub fn stop_recording_hotkey() {
 pub fn clear_workflow_hotkey(id: &str) {
     stop_recording_hotkey();
     let mut snapshot = Vec::new();
-    state().update(|s| {
-        if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
+    let mut msg = None;
+    workflows_signal().update(|w| {
+        if let Some(wf) = w.items.iter_mut().find(|x| x.id == id) {
             wf.hotkey.clear();
-            s.status_override = Some(format!("Cleared hotkey for '{}'", wf.name));
+            msg = Some(format!("Cleared hotkey for '{}'", wf.name));
         }
-        snapshot = s.workflows.clone();
+        snapshot = w.items.clone();
     });
+    if let Some(m) = msg {
+        state().update(|s| s.status_override = Some(m));
+    }
     persist_workflows(&snapshot);
 }
 
 pub fn reset_default_workflows() {
     stop_recording_hotkey();
     let defaults = Workflow::default_presets();
+    workflows_signal().update(|w| {
+        w.items = defaults.clone();
+    });
     state().update(|s| {
-        s.workflows = defaults.clone();
         s.status_override = Some("Reset workflow hotkeys to defaults".to_owned());
     });
     persist_workflows(&defaults);
@@ -1672,10 +1932,11 @@ pub fn reset_default_workflows() {
 
 pub fn add_custom_workflow(name: &str, job: &str, after_capture: Vec<String>) {
     let mut snapshot = Vec::new();
-    state().update(|s| {
-        let idx = s.workflows.len() + 1;
+    let mut msg = None;
+    workflows_signal().update(|w| {
+        let idx = w.items.len() + 1;
         let id = format!("custom-{idx}-{}", job.to_ascii_lowercase());
-        s.workflows.push(Workflow {
+        w.items.push(Workflow {
             id,
             name: format!("{name} #{idx}"),
             hotkey: String::new(),
@@ -1683,23 +1944,28 @@ pub fn add_custom_workflow(name: &str, job: &str, after_capture: Vec<String>) {
             after_capture,
             enabled: true,
         });
-        s.status_override = Some(format!("Added workflow '{name} #{idx}'"));
-        snapshot = s.workflows.clone();
+        msg = Some(format!("Added workflow '{name} #{idx}'"));
+        snapshot = w.items.clone();
     });
+    if let Some(m) = msg {
+        state().update(|s| s.status_override = Some(m));
+    }
     persist_workflows(&snapshot);
 }
 
 pub fn remove_workflow(id: &str) {
     stop_recording_hotkey();
     let mut snapshot = Vec::new();
-    state().update(|s| {
-        let before = s.workflows.len();
-        s.workflows.retain(|w| w.id != id);
-        if s.workflows.len() < before {
-            s.status_override = Some(format!("Removed workflow {id}"));
-        }
-        snapshot = s.workflows.clone();
+    let mut removed = false;
+    workflows_signal().update(|w| {
+        let before = w.items.len();
+        w.items.retain(|x| x.id != id);
+        removed = w.items.len() < before;
+        snapshot = w.items.clone();
     });
+    if removed {
+        state().update(|s| s.status_override = Some(format!("Removed workflow {id}")));
+    }
     persist_workflows(&snapshot);
 }
 

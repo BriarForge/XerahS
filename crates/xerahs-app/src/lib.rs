@@ -17,7 +17,7 @@ use nsh_core::{
     },
     prelude::*,
 };
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::collections::BTreeSet;
 use xerahs_core::state::AppCommand;
 
 /// The app's UI set (`nsh.json` `"rust"`).
@@ -62,24 +62,11 @@ pub fn App() -> impl IntoElement {
 
     // Synchronize enabled workflow hotkeys with OS-wide global shortcuts
     // (Wayland xdg-desktop-portal + Hyprland IPC, macOS Carbon/AppKit, Windows RegisterHotKey).
-    // While the user is recording a new hotkey, pause global registrations so pressing an
-    // existing chord does not fire a capture mid-recording.
-    let last_bindings: Rc<RefCell<Option<(bool, Vec<(String, String, bool)>)>>> =
-        Rc::new(RefCell::new(None));
+    // This effect tracks ONLY `HotkeyRecorderState` and `WorkflowsState` (never `AppStoreState`
+    // or `HotkeyRegistryState`), so unrelated UI activity never unregisters live global binds.
     effect(move || {
         let recording = store::is_recording_hotkeys();
         let workflows = store::workflows();
-        let signature: (bool, Vec<(String, String, bool)>) = (
-            recording,
-            workflows
-                .iter()
-                .map(|wf| (wf.id.clone(), wf.hotkey.trim().to_owned(), wf.enabled))
-                .collect(),
-        );
-        if last_bindings.borrow().as_ref() == Some(&signature) {
-            return;
-        }
-        *last_bindings.borrow_mut() = Some(signature);
 
         unregister_all_global_shortcuts();
         if recording {
@@ -142,6 +129,7 @@ pub fn App() -> impl IntoElement {
     view()
         .flex_1()
         .child(app_window().id("main").content(content))
+        .child(pages::region_overlay_window())
         .child(
             app_window()
                 .id("pin")
