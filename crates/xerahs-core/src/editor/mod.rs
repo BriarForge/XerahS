@@ -82,7 +82,10 @@ pub fn step_allocation(highest: i64, start: i64, reset: bool) -> Value {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum AnnotationKind {
     Rectangle,
+    Ellipse,
+    Line { x0: f64, y0: f64, x1: f64, y1: f64 },
     Arrow { x0: f64, y0: f64, x1: f64, y1: f64 },
+    Highlighter,
     Step { cx: f64, cy: f64, number: i64 },
 }
 
@@ -203,6 +206,93 @@ impl EditorSession {
         true
     }
 
+    pub fn create_ellipse(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
+        let left = start[0].min(end[0]);
+        let right = start[0].max(end[0]);
+        let top = start[1].min(end[1]);
+        let bottom = start[1].max(end[1]);
+        if (right - left) < 2.0 || (bottom - top) < 2.0 {
+            return false;
+        }
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Ellipse,
+            left,
+            top,
+            right,
+            bottom,
+            stroke_color: self.tool_stroke_color.clone(),
+            fill_color: self.tool_fill_color.clone(),
+            stroke_width: self.tool_stroke_width,
+            rotation_degrees: 0.0,
+            opacity: self.tool_opacity,
+        });
+        self.selected = vec![id];
+        true
+    }
+
+    pub fn create_line(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
+        let dx = end[0] - start[0];
+        let dy = end[1] - start[1];
+        if (dx * dx + dy * dy).sqrt() < 3.0 {
+            return false;
+        }
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Line {
+                x0: start[0],
+                y0: start[1],
+                x1: end[0],
+                y1: end[1],
+            },
+            left: start[0].min(end[0]),
+            top: start[1].min(end[1]),
+            right: start[0].max(end[0]),
+            bottom: start[1].max(end[1]),
+            stroke_color: self.tool_stroke_color.clone(),
+            fill_color: self.tool_fill_color.clone(),
+            stroke_width: self.tool_stroke_width,
+            rotation_degrees: 0.0,
+            opacity: self.tool_opacity,
+        });
+        self.selected = vec![id];
+        true
+    }
+
+    pub fn create_highlighter(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
+        let left = start[0].min(end[0]);
+        let right = start[0].max(end[0]);
+        let top = start[1].min(end[1]);
+        let bottom = start[1].max(end[1]);
+        if (right - left) < 2.0 || (bottom - top) < 2.0 {
+            return false;
+        }
+        self.push_undo();
+        let id = self.next_id;
+        self.next_id += 1;
+        self.annotations.push(RectAnnotation {
+            id,
+            kind: AnnotationKind::Highlighter,
+            left,
+            top,
+            right,
+            bottom,
+            stroke_color: "#facc15".to_owned(),
+            fill_color: "#facc15".to_owned(),
+            stroke_width: 0.0,
+            rotation_degrees: 0.0,
+            opacity: 0.42,
+        });
+        self.selected = vec![id];
+        true
+    }
+
     pub fn create_arrow(&mut self, start: [f64; 2], end: [f64; 2]) -> bool {
         let dx = end[0] - start[0];
         let dy = end[1] - start[1];
@@ -297,8 +387,11 @@ impl EditorSession {
             ann.top -= oy;
             ann.bottom -= oy;
             match &mut ann.kind {
-                AnnotationKind::Rectangle => {}
-                AnnotationKind::Arrow { x0, y0, x1, y1 } => {
+                AnnotationKind::Rectangle
+                | AnnotationKind::Ellipse
+                | AnnotationKind::Highlighter => {}
+                AnnotationKind::Line { x0, y0, x1, y1 }
+                | AnnotationKind::Arrow { x0, y0, x1, y1 } => {
                     *x0 -= ox;
                     *y0 -= oy;
                     *x1 -= ox;
@@ -330,8 +423,11 @@ impl EditorSession {
                 ann.top += dy;
                 ann.bottom += dy;
                 match &mut ann.kind {
-                    AnnotationKind::Rectangle => {}
-                    AnnotationKind::Arrow { x0, y0, x1, y1 } => {
+                    AnnotationKind::Rectangle
+                    | AnnotationKind::Ellipse
+                    | AnnotationKind::Highlighter => {}
+                    AnnotationKind::Line { x0, y0, x1, y1 }
+                    | AnnotationKind::Arrow { x0, y0, x1, y1 } => {
                         *x0 += dx;
                         *y0 += dy;
                         *x1 += dx;
@@ -1097,6 +1193,7 @@ pub fn apply_canvas_operations(input: &Value) -> Value {
 pub enum ImageEffectKind {
     Grayscale,
     Invert,
+    Sepia,
     Pixelate(u32),
     BoxBlur(u32),
     Brightness(i32),
@@ -1123,6 +1220,16 @@ pub fn apply_effect_rgba(rgba: &mut [u8], width: u32, height: u32, effect: Image
                 px[0] = 255 - px[0];
                 px[1] = 255 - px[1];
                 px[2] = 255 - px[2];
+            }
+        }
+        ImageEffectKind::Sepia => {
+            for px in rgba.chunks_exact_mut(4) {
+                let r = px[0] as f32;
+                let g = px[1] as f32;
+                let b = px[2] as f32;
+                px[0] = (0.393 * r + 0.769 * g + 0.189 * b).clamp(0.0, 255.0) as u8;
+                px[1] = (0.349 * r + 0.686 * g + 0.168 * b).clamp(0.0, 255.0) as u8;
+                px[2] = (0.272 * r + 0.534 * g + 0.131 * b).clamp(0.0, 255.0) as u8;
             }
         }
         ImageEffectKind::Brightness(delta) => {
@@ -1244,4 +1351,50 @@ pub fn crop_rgba(rgba: &[u8], width: u32, height: u32, rect: [u32; 4]) -> Option
         out[dst_off..dst_off + nw * 4].copy_from_slice(&rgba[src_off..src_off + nw * 4]);
     }
     Some((nw as u32, nh as u32, out))
+}
+
+/// Rotates an RGBA buffer 90 degrees clockwise (`EDITOR-CANVAS-001`).
+pub fn rotate_90_cw_rgba(rgba: &[u8], width: u32, height: u32) -> (u32, u32, Vec<u8>) {
+    let w = width as usize;
+    let h = height as usize;
+    let nw = h;
+    let nh = w;
+    let mut out = vec![0u8; nw * nh * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let src = (y * w + x) * 4;
+            let dx = h - 1 - y;
+            let dy = x;
+            let dst = (dy * nw + dx) * 4;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+        }
+    }
+    (nw as u32, nh as u32, out)
+}
+
+/// Flips an RGBA buffer horizontally (`EDITOR-CANVAS-001`).
+pub fn flip_horizontal_rgba(rgba: &mut [u8], width: u32, height: u32) {
+    let w = width as usize;
+    let h = height as usize;
+    for y in 0..h {
+        for x in 0..(w / 2) {
+            let a = (y * w + x) * 4;
+            let b = (y * w + (w - 1 - x)) * 4;
+            for c in 0..4 {
+                rgba.swap(a + c, b + c);
+            }
+        }
+    }
+}
+
+/// Flips an RGBA buffer vertically (`EDITOR-CANVAS-001`).
+pub fn flip_vertical_rgba(rgba: &mut [u8], width: u32, height: u32) {
+    let row_bytes = width as usize * 4;
+    let h = height as usize;
+    for y in 0..(h / 2) {
+        let top = y * row_bytes;
+        let bot = (h - 1 - y) * row_bytes;
+        let (left, right) = rgba.split_at_mut(bot);
+        left[top..top + row_bytes].swap_with_slice(&mut right[..row_bytes]);
+    }
 }

@@ -59,6 +59,12 @@ pub fn editor_page() -> impl IntoElement {
                         .child(ui::command_secondary_btn(AppCommand::EditorRedo, || {
                             store::dispatch(AppCommand::EditorRedo);
                         }))
+                        .child(ui::secondary_btn_id(
+                            "editor-copy-image",
+                            "Copy",
+                            None,
+                            store::editor_copy_image,
+                        ))
                         .child(ui::command_primary_btn(AppCommand::EditorSave, || {
                             store::dispatch(AppCommand::EditorSave);
                         })),
@@ -105,6 +111,21 @@ pub fn editor_page() -> impl IntoElement {
                         ))
                         .child(ui::secondary_btn_id("fx-blur", "Box Blur", None, || {
                             store::editor_apply_effect(ImageEffectKind::BoxBlur(3), "Box Blur");
+                        }))
+                        .child(ui::secondary_btn_id("fx-sepia", "Sepia", None, || {
+                            store::editor_apply_effect(ImageEffectKind::Sepia, "Sepia");
+                        }))
+                        .child(ui::secondary_btn_id("fx-bright", "Bright+", None, || {
+                            store::editor_apply_effect(ImageEffectKind::Brightness(24), "Brightness +24");
+                        }))
+                        .child(ui::secondary_btn_id("canvas-rotate", "Rotate 90°", None, || {
+                            store::editor_rotate_90_cw();
+                        }))
+                        .child(ui::secondary_btn_id("canvas-fliph", "Flip H", None, || {
+                            store::editor_flip_horizontal();
+                        }))
+                        .child(ui::secondary_btn_id("canvas-flipv", "Flip V", None, || {
+                            store::editor_flip_vertical();
                         })),
                 )
                 .child(
@@ -182,6 +203,37 @@ pub fn editor_page() -> impl IntoElement {
                                         ),
                                     );
                                     p = p.stroke_color(accent_red).line_width(2.5).stroke_rect(r);
+                                }
+                                AnnotationKind::Ellipse => {
+                                    let cx = ox + ((ann.left + ann.right) * 0.5) as f32 * scale;
+                                    let cy = oy + ((ann.top + ann.bottom) * 0.5) as f32 * scale;
+                                    let rx = (((ann.right - ann.left) * 0.5) as f32 * scale).max(2.0);
+                                    let ry = (((ann.bottom - ann.top) * 0.5) as f32 * scale).max(2.0);
+                                    let radius = (rx + ry) * 0.5;
+                                    p = p
+                                        .begin_path()
+                                        .arc(cx, cy, radius, 0.0_f32, std::f32::consts::TAU)
+                                        .stroke_color(accent_red)
+                                        .line_width(2.5)
+                                        .stroke();
+                                }
+                                AnnotationKind::Line { x0, y0, x1, y1 } => {
+                                    p = p
+                                        .begin_path()
+                                        .move_to(ox + x0 as f32 * scale, oy + y0 as f32 * scale)
+                                        .line_to(ox + x1 as f32 * scale, oy + y1 as f32 * scale)
+                                        .stroke_color(accent_red)
+                                        .line_width(3.0)
+                                        .stroke();
+                                }
+                                AnnotationKind::Highlighter => {
+                                    let hx = ox + ann.left as f32 * scale;
+                                    let hy = oy + ann.top as f32 * scale;
+                                    let hw = ((ann.right - ann.left) as f32 * scale).max(2.0);
+                                    let hh = ((ann.bottom - ann.top) as f32 * scale).max(2.0);
+                                    p = p
+                                        .fill_color(accent_blue.opacity(0.35))
+                                        .fill_rect(hx, hy, hw, hh);
                                 }
                                 AnnotationKind::Arrow { x0, y0, x1, y1 } => {
                                     p = draw_arrow(

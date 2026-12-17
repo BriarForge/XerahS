@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use xerahs_core::{
     editor::{
         EditorSession, ImageEffectKind, RectAnnotation, apply_effect_region_rgba,
-        apply_effect_rgba, crop_rgba,
+        apply_effect_rgba, crop_rgba, flip_horizontal_rgba, flip_vertical_rgba, rotate_90_cw_rgba,
     },
     filename::{self, ExpandInput, ExpansionContext, ParseMode, PreviewOutput},
     pipeline::{self, PipelineOptions, PipelineOutput, RunPipelineInput},
@@ -729,6 +729,52 @@ pub fn editor_zoom_reset() {
     state().update(|s| s.editor_zoom = 1.0);
 }
 
+pub fn editor_rotate_90_cw() {
+    state().update(|s| {
+        let (nw, nh, out) = rotate_90_cw_rgba(&s.canvas_rgba, s.canvas_width, s.canvas_height);
+        s.canvas_width = nw;
+        s.canvas_height = nh;
+        s.canvas_image_src = ImageSrc::rgba(nw, nh, out.clone());
+        s.canvas_rgba = out;
+        s.editor.source_width = nw;
+        s.editor.source_height = nh;
+        s.canvas_revision += 1;
+        s.status_override = Some(format!("Rotated canvas 90° CW ({nw}x{nh})"));
+    });
+}
+
+pub fn editor_flip_horizontal() {
+    state().update(|s| {
+        flip_horizontal_rgba(&mut s.canvas_rgba, s.canvas_width, s.canvas_height);
+        s.canvas_image_src =
+            ImageSrc::rgba(s.canvas_width, s.canvas_height, s.canvas_rgba.clone());
+        s.canvas_revision += 1;
+        s.status_override = Some("Flipped canvas horizontally".to_owned());
+    });
+}
+
+pub fn editor_flip_vertical() {
+    state().update(|s| {
+        flip_vertical_rgba(&mut s.canvas_rgba, s.canvas_width, s.canvas_height);
+        s.canvas_image_src =
+            ImageSrc::rgba(s.canvas_width, s.canvas_height, s.canvas_rgba.clone());
+        s.canvas_revision += 1;
+        s.status_override = Some("Flipped canvas vertically".to_owned());
+    });
+}
+
+pub fn editor_copy_image() {
+    let (w, h, rgba) = state().with_untracked(|s| {
+        (s.canvas_width, s.canvas_height, s.canvas_rgba.clone())
+    });
+    if let Ok(png) = xerahs_platform::encode_png_rgba(w, h, &rgba) {
+        let _ = xerahs_platform::default_clipboard_backend().set_image_png(&png);
+        state().update(|s| {
+            s.status_override = Some(format!("Copied {w}x{h} image to clipboard"));
+        });
+    }
+}
+
 /// Computes `(ox, oy, draw_w, draw_h, scale)` for aspect-fit + zoom inside the live viewport.
 pub fn compute_canvas_layout(vw: f32, vh: f32, iw: u32, ih: u32, zoom: f32) -> (f32, f32, f32, f32, f32) {
     let pad = 16.0_f32;
@@ -835,11 +881,38 @@ pub fn editor_pointer_up(local_x: f32, local_y: f32) {
                     ));
                 }
             }
+            AnnotationTool::Ellipse => {
+                if s.editor.create_ellipse(start, end) {
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!(
+                        "Added Ellipse annotation #{} in editor",
+                        s.editor.annotations.len()
+                    ));
+                }
+            }
+            AnnotationTool::Line => {
+                if s.editor.create_line(start, end) {
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!(
+                        "Added Line annotation #{} in editor",
+                        s.editor.annotations.len()
+                    ));
+                }
+            }
             AnnotationTool::Arrow => {
                 if s.editor.create_arrow(start, end) {
                     s.canvas_revision += 1;
                     s.status_override = Some(format!(
                         "Added Arrow annotation #{} in editor",
+                        s.editor.annotations.len()
+                    ));
+                }
+            }
+            AnnotationTool::Highlighter => {
+                if s.editor.create_highlighter(start, end) {
+                    s.canvas_revision += 1;
+                    s.status_override = Some(format!(
+                        "Added Highlighter annotation #{} in editor",
                         s.editor.annotations.len()
                     ));
                 }

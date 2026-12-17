@@ -126,7 +126,10 @@ impl CaptureLifecycle {
 pub enum AnnotationTool {
     Select,
     Rectangle,
+    Ellipse,
+    Line,
     Arrow,
+    Highlighter,
     Step,
     Blur,
     Pixelate,
@@ -137,7 +140,10 @@ impl AnnotationTool {
     pub const ALL: &'static [Self] = &[
         Self::Select,
         Self::Rectangle,
+        Self::Ellipse,
+        Self::Line,
         Self::Arrow,
+        Self::Highlighter,
         Self::Step,
         Self::Blur,
         Self::Pixelate,
@@ -148,7 +154,10 @@ impl AnnotationTool {
         match self {
             Self::Select => "Select",
             Self::Rectangle => "Rectangle",
+            Self::Ellipse => "Ellipse",
+            Self::Line => "Line",
             Self::Arrow => "Arrow",
+            Self::Highlighter => "Highlighter",
             Self::Step => "Step",
             Self::Blur => "Blur",
             Self::Pixelate => "Pixelate",
@@ -160,7 +169,10 @@ impl AnnotationTool {
         match self {
             Self::Select => "tool-select",
             Self::Rectangle => "tool-rectangle",
+            Self::Ellipse => "tool-ellipse",
+            Self::Line => "tool-line",
             Self::Arrow => "tool-arrow",
+            Self::Highlighter => "tool-highlighter",
             Self::Step => "tool-step",
             Self::Blur => "tool-blur",
             Self::Pixelate => "tool-pixelate",
