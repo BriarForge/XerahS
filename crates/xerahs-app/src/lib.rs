@@ -42,25 +42,34 @@ pub fn App() -> impl IntoElement {
 
     // Synchronize enabled workflow hotkeys with OS-wide global shortcuts
     // (Wayland xdg-desktop-portal + Hyprland IPC, macOS Carbon/AppKit, Windows RegisterHotKey).
-    let last_bindings: Rc<RefCell<Option<Vec<(String, String, bool)>>>> =
+    // While the user is recording a new hotkey, pause global registrations so pressing an
+    // existing chord does not fire a capture mid-recording.
+    let last_bindings: Rc<RefCell<Option<(bool, Vec<(String, String, bool)>)>>> =
         Rc::new(RefCell::new(None));
     effect(move || {
+        let recording = store::is_recording_hotkeys();
         let workflows = store::workflows();
-        let signature: Vec<(String, String, bool)> = workflows
-            .iter()
-            .map(|wf| (wf.id.clone(), wf.hotkey.trim().to_owned(), wf.enabled))
-            .collect();
+        let signature: (bool, Vec<(String, String, bool)>) = (
+            recording,
+            workflows
+                .iter()
+                .map(|wf| (wf.id.clone(), wf.hotkey.trim().to_owned(), wf.enabled))
+                .collect(),
+        );
         if last_bindings.borrow().as_ref() == Some(&signature) {
             return;
         }
         *last_bindings.borrow_mut() = Some(signature);
 
         unregister_all_global_shortcuts();
+        if recording {
+            return;
+        }
 
         let mut seen_shortcuts = BTreeSet::new();
         for wf in workflows {
             let id = wf.id.clone();
-            if !wf.enabled {
+            if !wf.enabled || wf.hotkey.trim().is_empty() {
                 store::set_hotkey_registration(&id, store::HotkeyRegistrationState::Disabled);
                 continue;
             }

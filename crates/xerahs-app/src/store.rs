@@ -109,10 +109,141 @@ fn expand_tilde(path: &str) -> PathBuf {
 #[derive(Clone, Default)]
 struct HotkeyRegistryState {
     statuses: BTreeMap<String, HotkeyRegistrationState>,
+    recording_id: Option<String>,
+    recording_preview: Option<String>,
 }
 
 fn hotkey_registry() -> Signal<HotkeyRegistryState> {
     global::<HotkeyRegistryState>()
+}
+
+/// Checks if a `KeyEvent` is strictly a modifier key press (`Ctrl`, `Shift`, `Alt`, `Meta`/`Super`).
+pub fn is_modifier_key(key: &str, code: &str) -> bool {
+    matches!(
+        code,
+        "ControlLeft"
+            | "ControlRight"
+            | "ShiftLeft"
+            | "ShiftRight"
+            | "AltLeft"
+            | "AltRight"
+            | "MetaLeft"
+            | "MetaRight"
+    ) || matches!(key, "Control" | "Shift" | "Alt" | "Meta" | "AltGraph")
+}
+
+fn key_name_from_event(key: &str, code: &str) -> Option<String> {
+    if is_modifier_key(key, code) {
+        return None;
+    }
+    if let Some(rest) = code.strip_prefix("Key") {
+        if rest.len() == 1 && rest.chars().all(|c| c.is_ascii_alphabetic()) {
+            return Some(rest.to_ascii_uppercase());
+        }
+    }
+    if let Some(rest) = code.strip_prefix("Digit") {
+        if rest.len() == 1 && rest.chars().all(|c| c.is_ascii_digit()) {
+            return Some(rest.to_owned());
+        }
+    }
+    if let Some(rest) = code.strip_prefix('F') {
+        if let Ok(n) = rest.parse::<u8>() {
+            if (1..=24).contains(&n) {
+                return Some(format!("F{n}"));
+            }
+        }
+    }
+    let mapped = match code {
+        "PrintScreen" => Some("Print"),
+        "Space" => Some("Space"),
+        "Enter" => Some("Enter"),
+        "Tab" => Some("Tab"),
+        "Insert" => Some("Insert"),
+        "Delete" => Some("Delete"),
+        "Backspace" => Some("Backspace"),
+        "Home" => Some("Home"),
+        "End" => Some("End"),
+        "PageUp" => Some("PageUp"),
+        "PageDown" => Some("PageDown"),
+        "ArrowLeft" => Some("Left"),
+        "ArrowUp" => Some("Up"),
+        "ArrowRight" => Some("Right"),
+        "ArrowDown" => Some("Down"),
+        "Semicolon" => Some(";"),
+        "Equal" => Some("plus"),
+        "Comma" => Some(","),
+        "Minus" => Some("-"),
+        "Period" => Some("."),
+        "Slash" => Some("/"),
+        "Backquote" => Some("`"),
+        "BracketLeft" => Some("["),
+        "Backslash" => Some("\\"),
+        "BracketRight" => Some("]"),
+        "Quote" => Some("'"),
+        _ => None,
+    };
+    if let Some(name) = mapped {
+        return Some(name.to_owned());
+    }
+    match key {
+        "PrintScreen" | "Print" => Some("Print".to_owned()),
+        " " | "Space" => Some("Space".to_owned()),
+        "Enter" | "Tab" | "Insert" | "Delete" | "Backspace" | "Home" | "End" | "PageUp"
+        | "PageDown" => Some(key.to_owned()),
+        "ArrowLeft" => Some("Left".to_owned()),
+        "ArrowUp" => Some("Up".to_owned()),
+        "ArrowRight" => Some("Right".to_owned()),
+        "ArrowDown" => Some("Down".to_owned()),
+        s if s.starts_with('F') && s[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => {
+            Some(s.to_owned())
+        }
+        s if s.len() == 1 => {
+            let ch = s.chars().next()?;
+            if ch.is_ascii_alphanumeric() {
+                Some(ch.to_ascii_uppercase().to_string())
+            } else {
+                Some(ch.to_string())
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Converts a live NSH [`KeyEvent`] into `(display_or_chord, completed)`.
+/// Modifier-only presses return `(Some("Ctrl+Shift+…"), false)` for live preview;
+/// full keystrokes return `(Some("Ctrl+Shift+X"), true)`.
+pub fn hotkey_from_key_event(ev: &KeyEvent) -> (Option<String>, bool) {
+    let mut mods = String::new();
+    if ev.modifiers.ctrl {
+        mods.push_str("Ctrl+");
+    }
+    if ev.modifiers.alt {
+        mods.push_str("Alt+");
+    }
+    if ev.modifiers.shift {
+        mods.push_str("Shift+");
+    }
+    if ev.modifiers.cmd {
+        mods.push_str(if cfg!(target_os = "macos") {
+            "Cmd+"
+        } else {
+            "Super+"
+        });
+    }
+
+    if let Some(key_name) = key_name_from_event(ev.key.as_str(), ev.code.as_str()) {
+        let raw = format!("{mods}{key_name}");
+        if let Ok(canonical) = validate_hotkey(&raw) {
+            return (Some(canonical), true);
+        }
+        return (Some(raw), false);
+    }
+
+    if mods.is_empty() {
+        (None, false)
+    } else {
+        (Some(format!("{mods}…")), false)
+    }
 }
 
 #[derive(Clone)]
@@ -922,6 +1053,70 @@ pub fn hotkey_registration(id: &str) -> HotkeyRegistrationState {
             .cloned()
             .unwrap_or(HotkeyRegistrationState::Disabled)
     })
+}
+
+pub fn is_recording_hotkeys() -> bool {
+    hotkey_registry().with(|r| r.recording_id.is_some())
+}
+
+pub fn recording_workflow_id() -> Option<String> {
+    hotkey_registry().with(|r| r.recording_id.clone())
+}
+
+pub fn recording_workflow_id_untracked() -> Option<String> {
+    hotkey_registry().with_untracked(|r| r.recording_id.clone())
+}
+
+pub fn recording_preview() -> Option<String> {
+    hotkey_registry().with(|r| r.recording_preview.clone())
+}
+
+pub fn start_recording_hotkey(id: &str) {
+    hotkey_registry().update(|r| {
+        if r.recording_id.as_deref() == Some(id) {
+            r.recording_id = None;
+            r.recording_preview = None;
+        } else {
+            r.recording_id = Some(id.to_owned());
+            r.recording_preview = None;
+        }
+    });
+}
+
+pub fn set_recording_preview(preview: Option<String>) {
+    hotkey_registry().update(|r| {
+        r.recording_preview = preview;
+    });
+}
+
+pub fn stop_recording_hotkey() {
+    hotkey_registry().update(|r| {
+        r.recording_id = None;
+        r.recording_preview = None;
+    });
+}
+
+pub fn clear_workflow_hotkey(id: &str) {
+    stop_recording_hotkey();
+    let mut snapshot = Vec::new();
+    state().update(|s| {
+        if let Some(wf) = s.workflows.iter_mut().find(|w| w.id == id) {
+            wf.hotkey.clear();
+            s.status_override = Some(format!("Cleared hotkey for '{}'", wf.name));
+        }
+        snapshot = s.workflows.clone();
+    });
+    persist_workflows(&snapshot);
+}
+
+pub fn reset_default_workflows() {
+    stop_recording_hotkey();
+    let defaults = Workflow::default_presets();
+    state().update(|s| {
+        s.workflows = defaults.clone();
+        s.status_override = Some("Reset workflow hotkeys to defaults".to_owned());
+    });
+    persist_workflows(&defaults);
 }
 
 pub fn destinations() -> Vec<UploadDestination> {
