@@ -74,45 +74,79 @@ pub trait SystemShellBackend: Send + Sync {
 
 /// Encodes an RGBA8 buffer into PNG bytes.
 pub fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, PlatformError> {
-    use image::{ImageBuffer, ImageFormat, Rgba};
+    encode_image_rgba(width, height, rgba, "png")
+}
+
+/// Encodes an RGBA8 buffer into `png`, `jpg`/`jpeg`, `webp`, or `bmp` bytes.
+pub fn encode_image_rgba(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    format: &str,
+) -> Result<Vec<u8>, PlatformError> {
+    use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
     use std::io::Cursor;
     let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(width, height, rgba.to_vec())
         .ok_or_else(|| PlatformError::Io("invalid RGBA buffer dimensions".to_owned()))?;
     let mut out = Cursor::new(Vec::new());
-    img.write_to(&mut out, ImageFormat::Png)
-        .map_err(|e| PlatformError::Io(e.to_string()))?;
+    match format.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => {
+            DynamicImage::ImageRgba8(img)
+                .to_rgb8()
+                .write_to(&mut out, ImageFormat::Jpeg)
+                .map_err(|e| PlatformError::Io(e.to_string()))?;
+        }
+        "webp" => {
+            img.write_to(&mut out, ImageFormat::WebP)
+                .map_err(|e| PlatformError::Io(e.to_string()))?;
+        }
+        "bmp" => {
+            img.write_to(&mut out, ImageFormat::Bmp)
+                .map_err(|e| PlatformError::Io(e.to_string()))?;
+        }
+        _ => {
+            img.write_to(&mut out, ImageFormat::Png)
+                .map_err(|e| PlatformError::Io(e.to_string()))?;
+        }
+    }
     Ok(out.into_inner())
 }
 
 /// Returns the active OS capture backend (or headless fallback in test environments).
 pub fn default_capture_backend() -> Box<dyn CaptureBackend> {
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var_os("XERAHS_HEADLESS").is_none() {
-            return Box::new(linux::LinuxBackend);
-        }
+    if std::env::var_os("XERAHS_HEADLESS").is_none() {
+        #[cfg(target_os = "linux")]
+        return Box::new(linux::LinuxBackend);
+        #[cfg(target_os = "macos")]
+        return Box::new(macos::MacOsBackend);
+        #[cfg(target_os = "windows")]
+        return Box::new(windows::WindowsBackend);
     }
     Box::new(headless::HeadlessBackend)
 }
 
 /// Returns the active OS clipboard backend (or headless fallback in test environments).
 pub fn default_clipboard_backend() -> Box<dyn ClipboardBackend> {
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var_os("XERAHS_HEADLESS").is_none() {
-            return Box::new(linux::LinuxBackend);
-        }
+    if std::env::var_os("XERAHS_HEADLESS").is_none() {
+        #[cfg(target_os = "linux")]
+        return Box::new(linux::LinuxBackend);
+        #[cfg(target_os = "macos")]
+        return Box::new(macos::MacOsBackend);
+        #[cfg(target_os = "windows")]
+        return Box::new(windows::WindowsBackend);
     }
     Box::new(headless::HeadlessBackend)
 }
 
 /// Returns the active OS shell backend (or headless fallback in test environments).
 pub fn default_shell_backend() -> Box<dyn SystemShellBackend> {
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var_os("XERAHS_HEADLESS").is_none() {
-            return Box::new(linux::LinuxBackend);
-        }
+    if std::env::var_os("XERAHS_HEADLESS").is_none() {
+        #[cfg(target_os = "linux")]
+        return Box::new(linux::LinuxBackend);
+        #[cfg(target_os = "macos")]
+        return Box::new(macos::MacOsBackend);
+        #[cfg(target_os = "windows")]
+        return Box::new(windows::WindowsBackend);
     }
     Box::new(headless::HeadlessBackend)
 }

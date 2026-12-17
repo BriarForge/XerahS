@@ -10,7 +10,8 @@ use nsh_base::theme;
 use nsh_core::{
     element::{
         desktop::{
-            register_global_shortcut, unregister_all_global_shortcuts, window as app_window,
+            MenuItem, register_global_shortcut, set_tray, tray, unregister_all_global_shortcuts,
+            window as app_window,
         },
         on_key,
     },
@@ -28,6 +29,25 @@ fn native(registry: &mut Registry) {
 /// XerahS root component.
 #[component]
 pub fn App() -> impl IntoElement {
+    // Desktop system tray icon & quick-capture menu (INTERFACE-CATALOG-001).
+    set_tray(
+        tray()
+            .tooltip("XerahS — Screen Capture & Annotation")
+            .menu([
+                MenuItem::new("Capture Region")
+                    .on_select(|| store::dispatch(AppCommand::CaptureRegion)),
+                MenuItem::new("Capture Full Screen")
+                    .on_select(|| store::dispatch(AppCommand::CaptureScreen)),
+                MenuItem::new("Capture Active Window")
+                    .on_select(|| store::dispatch(AppCommand::CaptureWindow)),
+                MenuItem::separator(),
+                MenuItem::new("Image Editor").on_select(|| nav::go(nav::Route::Editor)),
+                MenuItem::new("History").on_select(|| nav::go(nav::Route::History)),
+                MenuItem::new("Workflows & Hotkeys").on_select(|| nav::go(nav::Route::Workflows)),
+                MenuItem::new("Settings").on_select(|| nav::go(nav::Route::Settings)),
+            ]),
+    );
+
     // In-window keyboard shortcuts (`desktop-native-ui` command map).
     on_key("mod+1", |_| nav::go(nav::Route::Capture));
     on_key("mod+2", |_| nav::go(nav::Route::Editor));

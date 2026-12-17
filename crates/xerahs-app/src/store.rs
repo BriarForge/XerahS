@@ -64,14 +64,43 @@ pub fn validate_hotkey(raw: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-fn workflows_config_path() -> Option<PathBuf> {
+fn config_dir() -> Option<PathBuf> {
     if std::env::var_os("XERAHS_HEADLESS").is_some() {
         return None;
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("xerahs").join("workflows.json"))
+    Some(base.join("xerahs"))
+}
+
+fn workflows_config_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("workflows.json"))
+}
+
+fn settings_config_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("settings.json"))
+}
+
+fn load_persisted_settings() -> ApplicationSettings {
+    let Some(path) = settings_config_path() else {
+        return ApplicationSettings::default();
+    };
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        if let Ok(cfg) = serde_json::from_str::<ApplicationSettings>(&raw) {
+            return cfg;
+        }
+    }
+    ApplicationSettings::default()
+}
+
+fn persist_settings(settings: &ApplicationSettings) {
+    let Some(path) = settings_config_path() else {
+        return;
+    };
+    if let Err(err) = write_private_json_atomic(&path, settings) {
+        log::warn!("failed to persist settings to {}: {err}", path.display());
+    }
 }
 
 fn load_persisted_workflows() -> Vec<Workflow> {
@@ -287,7 +316,7 @@ impl Default for AppStoreState {
         });
         let canvas_image_src = ImageSrc::rgba(w, h, rgba.clone());
         Self {
-            settings: ApplicationSettings::default(),
+            settings: load_persisted_settings(),
             settings_tab: SettingsTab::General,
             capture_lifecycle: CaptureLifecycle::Idle,
             editor: EditorSession::new(w, h),
@@ -413,19 +442,33 @@ pub fn filename_preview() -> SharedString {
 }
 
 pub fn set_filename_pattern(pattern: String) {
-    state().update(|s| s.settings.filename_pattern = pattern);
+    let mut snapshot = None;
+    state().update(|s| {
+        s.settings.filename_pattern = pattern;
+        snapshot = Some(s.settings.clone());
+    });
+    if let Some(cfg) = snapshot {
+        persist_settings(&cfg);
+    }
 }
 
 pub fn set_capture_setting(key: CaptureSettingKey, value: bool) {
-    state().update(|s| match key {
-        CaptureSettingKey::CopyImage => s.settings.copy_image_after_capture = value,
-        CaptureSettingKey::SaveImage => s.settings.save_image_after_capture = value,
-        CaptureSettingKey::OpenEditor => s.settings.open_editor_after_capture = value,
-        CaptureSettingKey::Upload => s.settings.upload_after_capture = value,
-        CaptureSettingKey::CopyUrl => s.settings.copy_url_after_upload = value,
-        CaptureSettingKey::QuickConfirm => s.settings.quick_confirm_region = value,
-        CaptureSettingKey::WindowSnapping => s.settings.window_snapping = value,
+    let mut snapshot = None;
+    state().update(|s| {
+        match key {
+            CaptureSettingKey::CopyImage => s.settings.copy_image_after_capture = value,
+            CaptureSettingKey::SaveImage => s.settings.save_image_after_capture = value,
+            CaptureSettingKey::OpenEditor => s.settings.open_editor_after_capture = value,
+            CaptureSettingKey::Upload => s.settings.upload_after_capture = value,
+            CaptureSettingKey::CopyUrl => s.settings.copy_url_after_upload = value,
+            CaptureSettingKey::QuickConfirm => s.settings.quick_confirm_region = value,
+            CaptureSettingKey::WindowSnapping => s.settings.window_snapping = value,
+        }
+        snapshot = Some(s.settings.clone());
     });
+    if let Some(cfg) = snapshot {
+        persist_settings(&cfg);
+    }
 }
 
 /// Runs a capture workflow through the explicit [`CaptureLifecycle`] state machine,
