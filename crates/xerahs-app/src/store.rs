@@ -1066,6 +1066,8 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
     // On live desktop sessions, Region capture opens one native NSH AboveDock fullscreen
     // overlay per connected display so every monitor renders its own exact 1:1 frozen pixels.
     if kind == CaptureKind::Region && std::env::var_os("XERAHS_HEADLESS").is_none() {
+        let t0 = std::time::Instant::now();
+        let seed = backend.focused_overlay_seed();
         crate::pages::close_region_overlay_windows();
         let os_monitors = backend.list_monitors().unwrap_or_default();
         let nsh_displays = nsh_core::element::desktop::displays();
@@ -1094,6 +1096,10 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
                 };
                 let vw = disp.bounds.size.width.0.max(1.0);
                 let vh = disp.bounds.size.height.0.max(1.0);
+                let (px, py) = match seed {
+                    Some(s) => (s.pointer_x.clamp(0.0, vw), s.pointer_y.clamp(0.0, vh)),
+                    None => (vw * 0.5, vh * 0.5),
+                };
                 let backdrop = ImageSrc::rgba(w, h, rgba.clone());
                 slots.push(RegionOverlaySlot {
                     rgba,
@@ -1102,7 +1108,7 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
                         image_width: w,
                         image_height: h,
                         viewport: (vw, vh),
-                        pointer: (vw * 0.5, vh * 0.5),
+                        pointer: (px, py),
                         drag_start: None,
                         drag_end: None,
                     },
@@ -1126,6 +1132,10 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
                 Some(f) => (f.width, f.height, f.rgba),
                 None => make_sample_canvas(1280, 720),
             };
+            let (vw, vh, px, py) = match seed {
+                Some(s) => (s.monitor_width, s.monitor_height, s.pointer_x, s.pointer_y),
+                None => (w as f32, h as f32, w as f32 * 0.5, h as f32 * 0.5),
+            };
             let backdrop = ImageSrc::rgba(w, h, rgba.clone());
             slots.push(RegionOverlaySlot {
                 rgba,
@@ -1133,8 +1143,8 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
                     backdrop,
                     image_width: w,
                     image_height: h,
-                    viewport: (w as f32, h as f32),
-                    pointer: (w as f32 * 0.5, h as f32 * 0.5),
+                    viewport: (vw, vh),
+                    pointer: (px, py),
                     drag_start: None,
                     drag_end: None,
                 },
@@ -1142,6 +1152,7 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
             display_ids.push(None);
         }
 
+        let num_displays = slots.len();
         region_overlay().update(|o| {
             o.open = true;
             o.dragging = false;
@@ -1151,6 +1162,10 @@ fn trigger_capture_with_actions(kind: CaptureKind, after_capture_override: Optio
             o.after_capture = after_capture_override;
         });
         crate::pages::open_region_overlay_windows(&display_ids);
+        log::info!(
+            "region overlay opened in {:.1} ms ({num_displays} display(s))",
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
         return;
     }
 

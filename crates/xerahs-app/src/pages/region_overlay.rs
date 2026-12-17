@@ -70,8 +70,9 @@ pub fn open_region_overlay_windows(display_ids: &[Option<DisplayId>]) {
 
 fn overlay_content(monitor_idx: usize) -> impl IntoElement {
     let focus_ref = element_ref();
+    focus_ref.focus();
     let focus_later = focus_ref.clone();
-    set_timeout(std::time::Duration::from_millis(25), move || {
+    set_timeout(std::time::Duration::from_millis(4), move || {
         focus_later.focus();
     });
 
@@ -79,6 +80,7 @@ fn overlay_content(monitor_idx: usize) -> impl IntoElement {
         .test_id(&format!("region-overlay-surface-{monitor_idx}"))
         .w_full()
         .h_full()
+        .cursor(Cursor::Crosshair)
         .focusable(true)
         .element_ref(&focus_ref)
         .capture_keys(|| KeyCapture::All)
@@ -168,9 +170,9 @@ fn overlay_content(monitor_idx: usize) -> impl IntoElement {
                         .text_baseline(CanvasTextBaseline::Middle)
                         .fill_text(&label, bx + 48.0, by + 11.0);
                 } else {
-                    // Subtle full-screen dim; draw crosshair + instruction pill on active/hovered display
+                    // Subtle full-screen dim; draw high-contrast crosshair + instruction pill on active/hovered display
                     p = p
-                        .fill_color(Hsla::black().opacity(0.28))
+                        .fill_color(Hsla::black().opacity(0.26))
                         .fill_rect(0.0, 0.0, vw, vh);
                     if is_hovered {
                         let (mx, my) = ov.pointer;
@@ -180,7 +182,15 @@ fn overlay_content(monitor_idx: usize) -> impl IntoElement {
                             .line_to(mx, vh)
                             .move_to(0.0, my)
                             .line_to(vw, my)
-                            .stroke_color(white.opacity(0.65))
+                            .stroke_color(Hsla::black().opacity(0.45))
+                            .line_width(3.0)
+                            .stroke()
+                            .begin_path()
+                            .move_to(mx, 0.0)
+                            .line_to(mx, vh)
+                            .move_to(0.0, my)
+                            .line_to(vw, my)
+                            .stroke_color(white.opacity(0.85))
                             .line_width(1.0)
                             .stroke();
 

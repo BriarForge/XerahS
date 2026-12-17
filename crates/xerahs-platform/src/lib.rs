@@ -42,11 +42,26 @@ pub struct MonitorInfo {
     pub primary: bool,
 }
 
+/// Focused monitor logical geometry + live cursor position relative to that monitor.
+#[derive(Debug, Clone, Copy)]
+pub struct OverlaySeed {
+    pub monitor_width: f32,
+    pub monitor_height: f32,
+    pub pointer_x: f32,
+    pub pointer_y: f32,
+}
+
 /// System capture backend trait.
 pub trait CaptureBackend: Send + Sync {
     fn list_monitors(&self) -> Result<Vec<MonitorInfo>, PlatformError>;
     fn capture_screen(&self) -> Result<CapturedFrame, PlatformError>;
     fn capture_region(&self, x: i32, y: i32, w: u32, h: u32) -> Result<CapturedFrame, PlatformError>;
+
+    /// Fast focused monitor size + live pointer position so the region overlay crosshair
+    /// appears directly under the cursor on frame 1 before any mouse movement.
+    fn focused_overlay_seed(&self) -> Option<OverlaySeed> {
+        None
+    }
 
     /// Prompts the user to select a region interactively on screen.
     /// Returns `Ok(None)` when the user cancels selection (e.g., presses Escape).

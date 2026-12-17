@@ -11,3 +11,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 image.workspace = true
 chrono.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libwayshot-xcap = "0.3.3"
