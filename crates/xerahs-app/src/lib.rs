@@ -52,11 +52,15 @@ pub fn App() -> impl IntoElement {
     }
     set_tray(tray_builder);
 
-    // Drain completed background upload & updater results on the root UI scope.
+    // Drain completed background upload & updater results on the root UI scope,
+    // and drive the 60 FPS GPU update beam ticker independently of active route.
     if std::env::var_os("XERAHS_HEADLESS").is_none() {
         set_interval(std::time::Duration::from_millis(100), || {
             store::drain_pending_uploads();
             store::drain_pending_updates();
+        });
+        set_interval(std::time::Duration::from_millis(16), || {
+            update_fx::tick();
         });
     }
 

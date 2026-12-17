@@ -3525,6 +3525,9 @@ pub fn run_update_island_action() {
             slot,
             exe_path,
         } => {
+            // Switch to Home (consolidated capture/history grid) so the Optical Aperture
+            // & Prism Shutter wave sweeps across live capture thumbnails and cards.
+            nav::go(Route::Capture);
             state().update(|s| {
                 s.update_phase = UpdatePhase::Restarting {
                     version: version.clone(),

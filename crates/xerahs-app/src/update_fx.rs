@@ -167,7 +167,14 @@ fn beam_signal() -> Signal<UpdateBeamState> {
 }
 
 thread_local! {
-    static ACTIVE_RUN_ID: RefCell<u64> = const { RefCell::new(0) };
+    static ACTIVE_RUN: RefCell<Option<ActiveBeamRun>> = const { RefCell::new(None) };
+}
+
+struct ActiveBeamRun {
+    started: Instant,
+    direction_out: bool,
+    hold_started: Option<Instant>,
+    on_complete: Option<Box<dyn FnOnce()>>,
 }
 
 pub fn is_active() -> bool {
@@ -177,6 +184,60 @@ pub fn is_active() -> bool {
 pub fn set_viewport(w: f32, h: f32) {
     if w > 10.0 && h > 10.0 {
         beam_signal().update(|s| s.viewport = (w, h));
+    }
+}
+
+/// Advances any active GPU beam animation. Called from a steady 16 ms root-scope interval
+/// in `App()` so route switches (e.g. `About -> Home`) never cancel or jitter the sweep.
+pub fn tick() {
+    let mut finished_cb: Option<Box<dyn FnOnce()>> = None;
+    let mut next_progress: Option<f32> = None;
+    let mut entered_hold = false;
+    let mut finished = false;
+
+    ACTIVE_RUN.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let Some(run) = slot.as_mut() else {
+            return;
+        };
+        if let Some(hold_at) = run.hold_started {
+            if hold_at.elapsed() >= Duration::from_millis(RESTART_HOLD_MS) {
+                finished = true;
+                finished_cb = run.on_complete.take();
+                *slot = None;
+            }
+            return;
+        }
+        let elapsed_ms = run.started.elapsed().as_secs_f32() * 1000.0;
+        let progress = (elapsed_ms / BEAM_MS).clamp(0.0, 1.0);
+        if progress < 1.0 {
+            next_progress = Some(progress);
+        } else if run.direction_out {
+            run.hold_started = Some(Instant::now());
+            entered_hold = true;
+        } else {
+            finished = true;
+            finished_cb = run.on_complete.take();
+            *slot = None;
+        }
+    });
+
+    if let Some(p) = next_progress {
+        beam_signal().update(|s| s.progress = p);
+    } else if entered_hold {
+        beam_signal().update(|s| {
+            s.progress = 1.0;
+            s.holding = true;
+        });
+    } else if finished {
+        beam_signal().update(|s| {
+            s.active = false;
+            s.holding = false;
+        });
+        log::info!("update_fx: beam complete");
+        if let Some(cb) = finished_cb {
+            cb();
+        }
     }
 }
 
@@ -207,10 +268,13 @@ pub fn start_beam(
         label
     );
 
-    let run_id = ACTIVE_RUN_ID.with(|cell| {
-        let mut id = cell.borrow_mut();
-        *id = id.wrapping_add(1);
-        *id
+    ACTIVE_RUN.with(|cell| {
+        *cell.borrow_mut() = Some(ActiveBeamRun {
+            started: Instant::now(),
+            direction_out,
+            hold_started: None,
+            on_complete: Some(Box::new(on_complete)),
+        });
     });
 
     beam_signal().update(|s| {
@@ -223,61 +287,6 @@ pub fn start_beam(
             s.viewport = (1280.0, 800.0);
         }
     });
-
-    let started = Instant::now();
-    let finish_cb = std::rc::Rc::new(RefCell::new(Some(Box::new(on_complete) as Box<dyn FnOnce()>)));
-
-    fn schedule_frame(
-        run_id: u64,
-        started: Instant,
-        direction_out: bool,
-        finish_cb: std::rc::Rc<RefCell<Option<Box<dyn FnOnce()>>>>,
-    ) {
-        set_timeout(Duration::from_millis(16), move || {
-            let still_current = ACTIVE_RUN_ID.with(|cell| *cell.borrow() == run_id);
-            if !still_current {
-                return;
-            }
-            let elapsed_ms = started.elapsed().as_secs_f32() * 1000.0;
-            let progress = (elapsed_ms / BEAM_MS).clamp(0.0, 1.0);
-
-            if progress < 1.0 {
-                beam_signal().update(|s| {
-                    s.progress = progress;
-                });
-                schedule_frame(run_id, started, direction_out, finish_cb);
-            } else if direction_out {
-                beam_signal().update(|s| {
-                    s.progress = 1.0;
-                    s.holding = true;
-                });
-                let cb_rc = finish_cb.clone();
-                set_timeout(Duration::from_millis(RESTART_HOLD_MS), move || {
-                    let still = ACTIVE_RUN_ID.with(|cell| *cell.borrow() == run_id);
-                    if !still {
-                        return;
-                    }
-                    beam_signal().update(|s| {
-                        s.active = false;
-                        s.holding = false;
-                    });
-                    if let Some(cb) = cb_rc.borrow_mut().take() {
-                        cb();
-                    }
-                });
-            } else {
-                beam_signal().update(|s| {
-                    s.active = false;
-                    s.holding = false;
-                });
-                if let Some(cb) = finish_cb.borrow_mut().take() {
-                    cb();
-                }
-            }
-        });
-    }
-
-    schedule_frame(run_id, started, direction_out, finish_cb);
 }
 
 fn ease_in_out(t: f32) -> f32 {
